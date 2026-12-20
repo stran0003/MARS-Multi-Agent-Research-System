@@ -449,10 +449,10 @@ def build(
     codingagent = codingagent_runtime(platform, bundle, cache, codingagent_resources)
     packages = wheels(platform, bundle, cache, training=project is not None)
     defaults = bundle / "defaults"
-    for name in SITE_DEFAULTS:  # site connection defaults (intranet addresses) live outside the public source
-        if site_defaults and (site_defaults / name).is_file():
+    for default_name in SITE_DEFAULTS:  # site connection defaults (intranet addresses) live outside the public source
+        if site_defaults and (site_defaults / default_name).is_file():
             defaults.mkdir(exist_ok=True)
-            shutil.copyfile(site_defaults / name, defaults / name)
+            shutil.copyfile(site_defaults / default_name, defaults / default_name)
     if model_keys:
         defaults.mkdir(exist_ok=True)
         shutil.copyfile(model_keys, defaults / "models.env")

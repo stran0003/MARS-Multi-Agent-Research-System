@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, AsyncIterator, Callable, Literal
 
 import yaml
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StrictInt
@@ -585,6 +585,21 @@ def training_loss(run_id: str):
     run_dir = _run_dir(run_id)
     jobs = _api().active_jobs(run_id, include_curves=True, remote_progress=True)
     return artifacts.training_curves(run_dir, jobs, _api().experiment_data)
+
+
+@app.get("/api/runs/{run_id}/trace-audit")
+def run_trace_audit(
+    run_id: str, request: Request, proposal: str | None = Query(None, pattern=r"^[A-Za-z0-9][\w.-]{0,109}$"),
+    round: int | None = Query(None, ge=0, le=999999),
+):
+    from mars.trace_audit import read_trace
+
+    if any(len(request.query_params.getlist(k)) > 1 for k in ("proposal", "round")):
+        raise HTTPException(422, "筛选参数重复")
+    try:
+        return read_trace(_run_dir(run_id), proposal=proposal, round=round)
+    except (OSError, ValueError) as error:
+        raise HTTPException(404, "无法读取运行目录") from error
 
 
 @app.get("/api/runs/{run_id}/traceability")

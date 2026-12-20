@@ -3,6 +3,8 @@ import { ErrorBoundary } from '../components/ErrorBoundary';
 import { normalizeRun, normalizeRound } from '../payload';
 import { stageLabel, stageStatus } from '../vocabulary';
 import { formatDuration } from '../format';
+import { TraceAuditPanel } from '../components/TraceAuditPanel';
+import type { TraceAudit } from '../traceAudit';
 import { ActivityStream } from '../components/ActivityStream';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
@@ -171,7 +173,7 @@ export function RunView({ id, sidebarWidth = 248 }: { id: string; sidebarWidth?:
         setFocus({ route, iteration }); setStage('verify'); setTab('progress');
       }} />}
       {tab === 'contract' && <ResearchPanel run={run} refresh={refresh} />}
-      {tab === 'log' && <><ActivityStream objectId={id} active={run.state === 'running'} /><Log id={id} /></>}
+      {tab === 'log' && <RunTrace key={id} id={id} events={run.events} active={run.state === 'running'} />}
       </ErrorBoundary>
     </div>
   );
@@ -566,6 +568,43 @@ function Report({ id, available }: { id: string; available: boolean }) {
   if (!available) return <p className="muted">{t('暂无报告')}</p>;
   if (error) return <ErrorNote error={error} />;
   return <article className="card markdown"><div className="actions">{(['docx','pptx','md','xlsx'] as const).map(format => <a key={format} href={api.exportUrl(id, format)} download>{format.toUpperCase()}</a>)}</div><ReactMarkdown remarkPlugins={[remarkGfm]}>{text ?? t('正在读取…')}</ReactMarkdown></article>;
+}
+
+const TRACE_VIEWS = [['audit', '调用轨迹'], ['activity', '活动流'], ['raw', '原始日志']] as const;
+
+export function RunTrace({ id, events, active }: { id: string; events: number; active: boolean }) {
+  const t = useT();
+  const [view, setView] = useState<typeof TRACE_VIEWS[number][0]>('audit');
+  const [data, setData] = useState<TraceAudit | null>(null);
+  const [error, setError] = useState('');
+  const [revision, refresh] = useState(0);
+  useEffect(() => {
+    if (view !== 'audit') return;
+    let live = true;
+    api.traceAudit(id).then(result => {
+      if (live) { setData(result); setError(''); }
+    }, (e: Error) => { if (live) setError(e.message); });
+    return () => { live = false; };
+  }, [id, view, events, active, revision]);
+
+  return <>
+    <div className="actions" role="group" aria-label={t('轨迹')}>
+      {TRACE_VIEWS.map(([key, label]) => (
+        <button key={key} aria-pressed={view === key} className={view === key ? 'primary' : ''} onClick={() => setView(key)}>
+          {t(label)}
+        </button>
+      ))}
+    </div>
+    <ErrorBoundary resetKey={view}>
+      {view === 'activity' && <ActivityStream objectId={id} active={active} />}
+      {view === 'raw' && <Log id={id} />}
+      {view === 'audit' && <>
+        {error && <div className="actions"><ErrorNote error={error} />
+          <button onClick={() => refresh(n => n + 1)}>{t('重新加载')}</button></div>}
+        {data ? <TraceAuditPanel data={data} /> : !error && <div className="muted">{t('正在读取…')}</div>}
+      </>}
+    </ErrorBoundary>
+  </>;
 }
 
 function Log({ id }: { id: string }) {

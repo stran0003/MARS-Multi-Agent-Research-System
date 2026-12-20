@@ -1,0 +1,95 @@
+.ta-pack {
+  container: packing / inline-size;
+  margin: auto;
+  width: min(780px, calc(100vw - 28px));
+  max-width: none;
+  max-height: min(90dvh, 780px);
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  font-size: 14px;
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: 0 16px 62px #122b5340;
+  overscroll-behavior: contain;
+}
+.ta-pack::backdrop { background: rgba(30, 49, 77, .39); backdrop-filter: blur(2px); }
+.ta-pack header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 16px 21px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+.ta-pack header h3 { font-size: 17px; flex: 1 1 190px; }
+.ta-pack header > div { margin-left: auto; display: flex; flex-wrap: wrap; gap: 5px; }
+.ta-pack header button { height: 34px; width: 34px; font-size: 18px; padding: 0; }
+.ta-pack header button:last-child { border-color: transparent; }
+.ta-pack-body { display: grid; gap: 20px; padding: 20px 24px; }
+.ta-pack-body .ta-savings strong, .ta-pack-body > .ta-spread strong { font-size: 19px; font-weight: 600; }
+.ta-pack .ta-roles { margin-top: 7px; display: flex; flex-wrap: wrap; gap: 4px 20px; color: var(--text-2); font-size: 13px; }
+.ta-pack [data-role=user] { background: #4677c4; }
+.ta-pack [data-role=system], .ta-pack [data-purpose=schema] i { background: #8964ba; }
+.ta-pack [data-role=assistant] { background: #4d9eac; }
+.ta-pack [data-role=tool], .ta-pack [data-purpose=prediction] i { background: #cc843c; }
+.ta-switch { padding: 3px; background: var(--surface-2); border-radius: 8px; display: flex; flex-wrap: wrap; }
+.ta-switch button { background: transparent; border: none; color: var(--text-2); }
+.ta-switch [aria-pressed=true] { color: var(--accent); background: var(--surface); font-weight: 600; box-shadow: 0 1px 5px #142e5014; }
+.ta-materials summary { font-weight: 600; }
+.ta-message, .ta-material {
+  display: grid;
+  align-items: center;
+  gap: 4px 8px;
+  color: var(--muted);
+  padding: 11px 0;
+  border-bottom: 1px solid var(--border-soft);
+  grid-template-columns: 1.7em minmax(0, 1.1fr) 4.4em minmax(0, 1fr) 4.9em 4.6em;
+}
+.ta-material {
+  grid-template-columns: 1.7em minmax(0, 1fr) 4.5em minmax(0, 1fr) 4.2em 4.2em 6.5em;
+  padding: 8px 0;
+}
+.ta-head { padding: 12px 0 5px; }
+.ta-message > :nth-child(n+5), .ta-material > :nth-child(n+5) { text-align: right; }
+.ta-pack :is(b, strong) { color: var(--text); }
+.ta-meter { height: 9px; background: var(--surface-2); border-radius: 2px; overflow: hidden; }
+.ta-meter i { display: block; background: #199479; height: 100%; border-radius: inherit; }
+.ta-message[data-purpose=evidence] i { background: #199479; }
+.ta-message .ta-link, .ta-tool, .ta-message small, .ta-material small {
+  display: inline-block;
+  max-width: 100%;
+  font-size: 13px;
+  font-weight: 500;
+  margin-left: 7px;
+  color: var(--accent);
+}
+.ta-pack [data-duplicate=true] { background: var(--warn-bg); }
+.ta-pack [data-duplicate=true] small { color: var(--warn); }
+@container packing (max-width: 620px) {
+  .ta-pack-body { padding: 15px; gap: 16px; }
+  .ta-pack header { padding: 12px 15px; }
+  .ta-pack header h3 { font-size: 15px; }
+  .ta-message, .ta-material {
+    font-size: 13px;
+    grid-template-columns: 1.5em minmax(0, 1.25fr) 4.8em minmax(0, 1fr) 4.3em 4.3em;
+    column-gap: 5px;
+  }
+  .ta-material { grid-template-columns: 1.5em minmax(0, 1.3fr) 3.7em minmax(0, 1fr) 4em 4em 4.3em; }
+  .ta-message :is(.ta-link, small, .ta-tool), .ta-material small { margin-left: 0; display: block; }
+  .ta-pack-body .ta-savings strong { font-size: 16px; }
+}
+@container packing (max-width: 480px) {
+  .ta-message { grid-template-columns: 1.4em minmax(0, 1fr) 4.8em 4em 4em; }
+  .ta-material { grid-template-columns: 1.4em minmax(0, 1fr) 3em 3.8em 3.8em 3.8em; }
+  .ta-message, .ta-material { padding: 8px 0; }
+  .ta-pack .ta-meter { grid-row: 2; grid-column: 2 / -1; height: 6px; }
+  .ta-head > :nth-child(4) { display: none; }
+}
+@container packing (max-width: 344px) {
+  .ta-pack-body, .ta-pack header { padding: 10px; gap: 10px; }
+  .ta-material, .ta-message { font-size: 12px; column-gap: 4px; }
+  .ta-material { grid-template-columns: 1.2em 1fr 2.8em 3.4em 3.4em 3.4em; }
+  .ta-message { grid-template-columns: 1.2em 1fr 4.8em 3.5em 3.5em; }
+  .ta-pack header h3 { flex-basis: 100px; }
+}

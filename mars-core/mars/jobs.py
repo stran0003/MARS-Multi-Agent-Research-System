@@ -127,7 +127,16 @@ def atomic_text(path: Path, value: str) -> None:
             handle.write(value)
             handle.flush()
             os.fsync(handle.fileno())
-        temp.replace(path)
+        # On Windows a concurrent status reader can briefly prevent replacement.
+        # Keep the original file intact and retry only the already-flushed rename.
+        for attempt in range(6):
+            try:
+                temp.replace(path)
+                break
+            except PermissionError as error:
+                if getattr(error, "winerror", None) not in (5, 32) or attempt == 5:
+                    raise
+                time.sleep(0.01 * 2**attempt)
     finally:
         temp.unlink(missing_ok=True)
 
@@ -157,7 +166,9 @@ def edit(path: Path) -> Iterator[dict[str, Any]]:
 
 def process_options(platform: str | None = None) -> dict[str, Any]:
     # Values are defined here so the Windows branch can also be checked on POSIX.
-    return {"creationflags": 0x00000008 | 0x00000200} if (platform or os.name) == "nt" else {"start_new_session": True}
+    # CREATE_NO_WINDOW gives Git and other descendants a hidden console to inherit.
+    # DETACHED_PROCESS left them without one, so each command could flash a terminal.
+    return {"creationflags": 0x08000000 | 0x00000200} if (platform or os.name) == "nt" else {"start_new_session": True}
 
 
 def windows_job_limits():

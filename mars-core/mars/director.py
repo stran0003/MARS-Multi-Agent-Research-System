@@ -18,7 +18,7 @@ from mars import jobs
 from mars.jobs import KINDS
 from mars.llm import LLM, ModelConfigurationError, ModelUnavailable
 from mars.osutil import lock, unlock
-from mars.project import RUN_ID, Scope, research_settings
+from mars.project import RUN_ID, Scope, research_settings, route_directories
 from mars.materials import declaration
 from mars.objectives import numeric as finite
 from mars.store import Store
@@ -267,9 +267,7 @@ def contract_draft(root: Path, args: dict, *, default_goals: bool = True) -> dic
             type(gate['relative']) is not bool or gate['relative'] and (key != 'max_worse' or name not in fields)
         ):
             raise ValueError('百分比目标需要 metric、max_worse 和 relative=true')
-        direction = gate.setdefault(
-            "direction", fields.get(name, {}).get("better", "higher" if key == "min" else "lower")
-        )
+        gate.setdefault("direction", fields.get(name, {}).get("better", "higher" if key == "min" else "lower"))
         if gate.get("goal", default_goals or "acceptable" in gate):
             if gate.get("acceptable") in (None, ''):
                 if key == "max_worse":
@@ -333,7 +331,7 @@ def control_request(root: Path, args: dict) -> dict:
     if run is None or not (run / 'contract.yaml').is_file():
         raise ValueError('没有这次研究的记录，请说明要控制哪一次研究')
     if args['operation'] in ('pause_route', 'resume_route'):
-        routes = sorted(path.name for path in (run / 'step2').glob('[A-Z]*') if path.is_dir())
+        routes = [path.name for path in route_directories(run)]
         if args.get('route') not in routes:
             raise ValueError('这次研究没有这条路线，现有路线：' + ('、'.join(routes) or '尚无'))
     if args['operation'] == 'set_approval' and not args.get('mode'):
@@ -710,9 +708,9 @@ def ask(project_root, text: str, context: dict | None = None, *, registry=None, 
         context['selected_research'] = {
             key: summary.get(key) for key in ('title', 'state', 'current_step', 'error', 'result_level', 'stop_reason')
         }
-        context['selected_research']['routes'] = sorted(
-            path.name for path in (Scope(root).run(context['object']) / 'step2').glob('[A-Z]*') if path.is_dir()
-        )
+        context['selected_research']['routes'] = [
+            path.name for path in route_directories(Scope(root).run(context['object']))
+        ]
         digest = dump(compact(summary, location='summary'))
         entries.append(
             Entry('director:research-summary', 'current_evidence', digest, card=digest, strength=10, required=True)

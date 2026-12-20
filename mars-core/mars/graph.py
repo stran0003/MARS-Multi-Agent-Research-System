@@ -443,11 +443,17 @@ def node_evaluation(state, config, run):
     return {'routes': routes, 'evaluation_pending': {}, **gate_action(answer)}
 
 
-def after_verify(state):
+def _gate_destination(state):
     if state.get('gate_action'):
         return 'rework'
     if state.get("stop_reason"):
         return "finish"
+    return None
+
+
+def after_verify(state):
+    if destination := _gate_destination(state):
+        return destination
     if state.get('evaluation_pending'):
         return 'evaluation'
     return (
@@ -855,27 +861,11 @@ def build(run_dir: Path) -> tuple[Any, sqlite3.Connection]:
     )
     for name in ("step1", "refine"):
         graph.add_conditional_edges(
-            name,
-            lambda s: 'rework'
-            if s.get('gate_action')
-            else "finish"
-            if s.get("stop_reason")
-            else "evolve"
-            if s.get('step1_skipped')
-            else "approve",
+            name, lambda s: _gate_destination(s) or ("evolve" if s.get("step1_skipped") else "approve")
         )
+    graph.add_conditional_edges("approve", lambda s: _gate_destination(s) or "evolve")
     graph.add_conditional_edges(
-        'approve', lambda s: 'rework' if s.get('gate_action') else 'finish' if s.get('stop_reason') else 'evolve'
-    )
-    graph.add_conditional_edges(
-        "evolve",
-        lambda s: 'rework'
-        if s.get('gate_action')
-        else "finish"
-        if s.get("stop_reason")
-        else 'evolve'
-        if s.get('evolve_incomplete')
-        else "verify",
+        "evolve", lambda s: _gate_destination(s) or ("evolve" if s.get("evolve_incomplete") else "verify")
     )
     graph.add_conditional_edges("verify", after_verify)
     graph.add_conditional_edges('evaluation', after_verify)
@@ -886,8 +876,6 @@ def build(run_dir: Path) -> tuple[Any, sqlite3.Connection]:
     graph.add_conditional_edges("restart", lambda s: 'finish' if s.get('stop_reason') else 'step1')
     graph.add_conditional_edges("finish", after_finish)
     graph.add_conditional_edges('rework', lambda s: s['rework_next'])
-    graph.add_conditional_edges(
-        'recode', lambda s: 'rework' if s.get('gate_action') else 'finish' if s.get('stop_reason') else 'verify'
-    )
+    graph.add_conditional_edges("recode", lambda s: _gate_destination(s) or "verify")
     connection = sqlite3.connect(run_dir / "checkpoint.sqlite", check_same_thread=False)
     return graph.compile(checkpointer=SqliteSaver(connection)), connection

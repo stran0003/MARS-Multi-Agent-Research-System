@@ -92,7 +92,7 @@ def test_view_without_env_is_read_only_core_default(tmp_path: Path, monkeypatch:
     (tmp_path / "core/configs").mkdir(parents=True)
     (tmp_path / "core/configs/models.yaml").write_text(TEMPLATE, encoding="utf-8")
     view = mc.view(tmp_path / "core")
-    assert view["editable"] is False and view["path"].endswith("configs/models.yaml")
+    assert view["editable"] is False and Path(view["path"]) == tmp_path / "core/configs/models.yaml"
 
 
 def test_merge_keeps_unknown_fields_and_unsets_cleared_ones(config: Path) -> None:

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from mars_app import verify
 
 METRICS = {
@@ -41,7 +43,7 @@ def test_compare_lines_up_candidate_and_baseline() -> None:
         row["metrics"]["accuracy"]["worse_by"] == 0.80 - 0.795 and row["metrics"]["accuracy"]["ok"] is True
     )  # higher is better
     assert row["metrics"]["size"]["ok"] is None  # not gated: shown for reference
-    assert row["plots"] == {"candidate": ["/c/curve.png"], "baseline": ["/b/curve.png"]}
+    assert row["plots"] == {"candidate": [str(Path("/c/curve.png"))], "baseline": [str(Path("/b/curve.png"))]}
     assert result["all_ok"] is True and result["full_budget"] is False
 
 

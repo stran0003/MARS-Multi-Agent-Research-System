@@ -19,6 +19,74 @@ from mars.cli import app
 from job_helpers import configure, completed, finish, hpo_params, kill_worker, records, verify_params, wait_for
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows extended path prefix")
+def test_control_rechecks_transient_drive_mismatch_but_rejects_escape(tmp_path, monkeypatch):
+    from mars import control
+
+    run = tmp_path / "run"
+    run.mkdir()
+    result = run / "result.json"
+    jobs.atomic_json(result, {"ready": True})
+    resolve = Path.resolve
+    unstable = {result, tmp_path / "outside.json"}
+
+    def resolve_once(path, *args, **kwargs):
+        resolved = resolve(path, *args, **kwargs)
+        if path in unstable:
+            unstable.remove(path)
+            return Path("\\\\?\\" + str(resolved))
+        return resolved
+
+    monkeypatch.setattr(Path, "resolve", resolve_once)
+    assert control.read(run, "result.json") == {"ready": True}
+    with pytest.raises(ValueError, match="越过运行目录"):
+        control.read(run, str(tmp_path / "outside.json"))
+    assert not unstable
+
+
+@pytest.mark.parametrize("winerror", [5, 32])
+def test_atomic_write_retries_windows_reader_contention(tmp_path, monkeypatch, winerror):
+    path = tmp_path / "budget_status.json"
+    jobs.atomic_json(path, {"round": 1})
+    replace = Path.replace
+    attempts = []
+
+    def busy_once(source, target):
+        attempts.append(source)
+        assert json.loads(target.read_text()) == {"round": 1}
+        if len(attempts) == 1:
+            error = PermissionError("reader still open")
+            error.winerror = winerror
+            raise error
+        return replace(source, target)
+
+    monkeypatch.setattr(Path, "replace", busy_once)
+    jobs.atomic_json(path, {"round": 2})
+    assert len(attempts) == 2 and attempts[0] == attempts[1]
+    assert json.loads(path.read_text()) == {"round": 2}
+    assert list(tmp_path.iterdir()) == [path]
+
+
+@pytest.mark.parametrize(("winerror", "expected"), [(5, 6), (None, 1)])
+def test_atomic_write_preserves_original_on_denied_replace(tmp_path, monkeypatch, winerror, expected):
+    path = tmp_path / "job.json"
+    jobs.atomic_text(path, "old")
+    attempts = []
+
+    def denied(source, target):
+        attempts.append(source)
+        error = PermissionError("denied")
+        if winerror is not None:
+            error.winerror = winerror
+        raise error
+
+    monkeypatch.setattr(Path, "replace", denied)
+    with pytest.raises(PermissionError, match="denied"):
+        jobs.atomic_text(path, "new")
+    assert len(attempts) == expected
+    assert path.read_text() == "old" and list(tmp_path.iterdir()) == [path]
+
+
 def test_evaluation_disk_full_reaches_parent_without_retry(tmp_path, monkeypatch):
     import errno
     import subprocess
@@ -162,8 +230,25 @@ def test_state_hook_atomic_steps_and_notifications(toy: Path, monkeypatch) -> No
     jobs.set_state("waiting_model")
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows console inheritance")
+def test_background_worker_provides_a_hidden_console_for_child_commands():
+    import subprocess
+
+    # A detached worker has no console, so a plain child command can open a new visible one.
+    probe = """
+import ctypes as c
+kernel = c.WinDLL('kernel32')
+kernel.GetConsoleWindow.restype = c.c_void_p
+window = kernel.GetConsoleWindow()
+assert kernel.GetConsoleProcessList((c.c_ulong * 8)(), 8) > 0, 'no console to inherit'
+assert not window or not c.windll.user32.IsWindowVisible(c.c_void_p(window)), 'console is visible'
+"""
+    child = subprocess.run([sys._base_executable, "-c", probe], capture_output=True, check=False, **jobs.process_options())
+    assert child.returncode == 0, child.stderr.decode(errors="replace")
+
+
 def test_platform_launch_and_notification_commands() -> None:
-    assert jobs.process_options("nt") == {"creationflags": 0x00000008 | 0x00000200}
+    assert jobs.process_options("nt") == {"creationflags": 0x08000000 | 0x00000200}
     assert jobs.process_options("posix") == {"start_new_session": True}
     import ctypes
     limits = jobs.windows_job_limits()

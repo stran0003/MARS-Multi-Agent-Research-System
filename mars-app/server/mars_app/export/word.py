@@ -17,11 +17,9 @@ from mars_app.export.fmt import (
     clip,
     datasets_label,
     metric_rows,
-    num,
     pair,
     score,
     short,
-    signed,
     target,
     yes_no,
 )

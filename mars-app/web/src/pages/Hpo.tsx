@@ -1,8 +1,9 @@
+import { useTaskDetail, useTaskList } from '../useTask';
 import { useDatasetNames } from '../useDatasetName';
 import { formatNumber, formatDuration } from '../format';
 import { DatasetPicker } from '../components/Datasets';
 import { useEffect, useMemo, useState } from 'react';
-import { api, type HpoDetail, type HpoMeta, type HpoParam, type HpoSpec, type HpoSummary, type SearchKey } from '../api';
+import { api, type HpoMeta, type HpoParam, type HpoSpec, type SearchKey } from '../api';
 import { ErrorNote, Identifier, errorText, datasetOrder, num } from '../components/ui';
 import { ExecutionEnvironmentPicker, useExecutionEnvironment } from '../components/ExecutionEnvironment';
 import { useT } from '../prefs';
@@ -34,18 +35,7 @@ export function HpoList() {
   const datasetNames = useDatasetNames();
   const t = useT();
   const demo = Boolean(useProjects().current?.demo);
-  const [items, setItems] = useState<HpoSummary[] | null>(null);
-  const [error, setError] = useState('');
-  useEffect(() => {
-    let alive = true;
-    const load = () => api.hpoList().then((x) => alive && setItems(x), (e: Error) => alive && setError(e.message));
-    load();
-    const timer = window.setInterval(load, 15000);
-    return () => {
-      alive = false;
-      window.clearInterval(timer);
-    };
-  }, []);
+  const { items, error } = useTaskList(api.hpoList);
   return (
     <section>
       <div className="page-head">
@@ -260,44 +250,16 @@ function CopyConfig({ params }: { params: Record<string, unknown> }) {
 // ---------- study detail ----------
 export function HpoView({ id }: { id: string }) {
   const datasetNames = useDatasetNames();
-  const confirm = useConfirm();
   const t = useT();
   const demo = Boolean(useProjects().current?.demo);
-  const [study, setStudy] = useState<HpoDetail | null>(null);
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    let alive = true;
-    const load = () => api.hpo(id).then((s) => alive && (setStudy(s), setError('')), (e: Error) => alive && setError(e.message));
-    load();
-    const timer = window.setInterval(load, 10000);
-    return () => {
-      alive = false;
-      window.clearInterval(timer);
-    };
-  }, [id]);
+  const { data: study, error, busy, control } = useTaskDetail(id, api.hpo, api.hpoControl, {
+    stop: t('停止寻优？'), resume: t('继续寻优？'),
+  });
 
   if (!study) return error ? <ErrorNote error={error} /> : <p className="muted">{t('正在读取…')}</p>;
   const { spec } = study;
   const reference = study.reference?.value ?? null;
   const done = typeof study.counts.complete === 'number' && typeof study.counts.fail === 'number' ? formatNumber(study.counts.complete + study.counts.fail) : '—';
-
-  const control = async (action: 'stop' | 'resume') => {
-    const prompt = action === 'stop'
-      ? t('停止寻优？')
-      : t('继续寻优？');
-    if (!(await confirm(prompt))) return;
-    setBusy(true);
-    try {
-      await api.hpoControl(id, action);
-      setStudy(await api.hpo(id));
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
 
   return (
     <section>

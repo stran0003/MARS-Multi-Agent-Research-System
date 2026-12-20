@@ -109,6 +109,34 @@ def test_failed_command_and_missing_primary_metric_are_failures(toy: Path) -> No
     assert ws.checks(bad, "implement")["build"]["ok"] is False
 
 
+def test_scope_preserves_git_worktree_pointer(toy: Path) -> None:
+    from mars.workspace import git
+
+    ws = workspace(toy)
+    tree = ws.create_candidate("valid-pointer")
+    pointer = tree / ".git"
+    before = pointer.read_bytes(), pointer.stat().st_mtime_ns
+    assert ws.check_scope(tree) == []
+    assert (pointer.read_bytes(), pointer.stat().st_mtime_ns) == before
+    assert Path(git(tree, "rev-parse", "--show-toplevel")) == tree
+
+
+def test_scope_rejects_and_restores_redirected_worktree(toy: Path) -> None:
+    from mars.workspace import git
+
+    ws = workspace(toy)
+    tree = ws.create_candidate("original")
+    other = ws.create_candidate("unrelated")
+    # Update the original file in place, retaining Git for Windows' hidden attribute.
+    with (tree / ".git").open("r+b") as handle:
+        handle.write((other / ".git").read_bytes())
+        handle.truncate()
+    assert any(".git" in reason for reason in ws.check_scope(tree))
+    assert git(tree, "branch", "--show-current") == "cand/original"
+    assert git(other, "branch", "--show-current") == "cand/unrelated"
+    assert ws.check_scope(tree) == []
+
+
 def test_scope_and_project_checks(toy: Path) -> None:
     ws = workspace(toy)
     cand = ws.create_candidate("scope")

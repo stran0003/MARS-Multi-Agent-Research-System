@@ -21,6 +21,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 RUN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}\Z")
+ROUTE_ID = re.compile(r"[A-Z][A-Za-z0-9_-]*")
 SCHEMA_VERSION = 2
 PLACEHOLDERS = {
     "python",
@@ -42,6 +43,19 @@ PLACEHOLDERS = {
     "target_steps",
 }
 SECRET_KEYS = {"api_key", "password", "private_key", "ssh_key", "api_token", "secret"}
+
+
+def route_directories(run: Path) -> list[Path]:
+    """Exclude metadata on case-insensitive filesystems and sibling repair workspaces."""
+    routes = []
+    for p in (run / "step2").glob("*"):
+        if not ROUTE_ID.fullmatch(p.name) or not p.is_dir():
+            continue
+        repair = re.fullmatch(r"(.+)-repair[0-9]+", p.name)
+        if repair and p.with_name(repair[1]).is_dir() and not any(p.glob("i*/record.json")):
+            continue
+        routes.append(p)
+    return sorted(routes)
 
 
 def digest(value: Any) -> str:
@@ -900,7 +914,7 @@ def prepare_source(project_root) -> None:
                 if result.returncode:
                     raise ValueError("初始版本创建失败：" + result.stderr.strip()[-500:])
             staging.replace(target)
-        spec["repo"] = {**repo, "path": str(target.relative_to(scope.root)), "ref": "HEAD"}
+        spec["repo"] = {**repo, "path": target.relative_to(scope.root).as_posix(), "ref": "HEAD"}
         manifest.write_text(yaml.safe_dump(spec, allow_unicode=True, sort_keys=False), encoding="utf-8")
 
 

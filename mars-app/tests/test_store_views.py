@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 from fastapi.testclient import TestClient
-
+from link_helpers import link_path
 from mars_app import artifacts, core, library
 from mars_app.projects import ProjectStore
 
@@ -48,10 +48,11 @@ def test_declared_dataset_names_and_arbitrary_nested_images(tmp_path):
     assert artifacts.plot_file(run, 'baseline', None, 'baseline_screen_80M_old.png').is_file()
     listed = library.index(tmp_path / 'runs', tmp_path / 'reports')
     assert any(item['extension'] == '.svg' and item['kind'] == 'fig' for item in listed)
-    outside = tmp_path / 'outside.png'
-    outside.write_text('outside')
-    (run / 'step2/A/i1/plots/link.png').symlink_to(outside)
-    assert artifacts.plot_file(run, 'A', 1, 'link.png') is None
+    outside = tmp_path / 'outside/link.png'
+    put(outside, 'outside')
+    plots = run / 'step2/A/i1/plots'
+    link = link_path(plots / 'link.png', outside)
+    assert artifacts.plot_file(run, 'A', 1, link.relative_to(plots).as_posix()) is None
 
 
 def test_archive_http_routes_are_project_scoped(tmp_path, monkeypatch):

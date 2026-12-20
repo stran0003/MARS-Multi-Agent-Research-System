@@ -2,16 +2,15 @@
 
 from __future__ import annotations
 
-import json
-import re
 import time
 from pathlib import Path
 from typing import Any, Callable
 
 import yaml
 
+from mars_app.tasks import LEGACY_ID, TaskManager
 
-JOB_ID = re.compile(r"^[0-9]{8}-[0-9]{6}-[0-9a-f]{4}$")
+JOB_ID = LEGACY_ID
 RESULT_KEYS = (
     "ok",
     "metrics",
@@ -60,27 +59,18 @@ def compare(job: dict[str, Any], contract: dict[str, Any]) -> dict[str, Any]:
     return load(Settings.from_env().core_root).compare_verification(job, contract)
 
 
-class VerifyManager:
+class VerifyManager(TaskManager):
+    kind = "verify"
+    legacy_file = "job.json"
+
     def __init__(
         self, root: Path, runs_dir: Path, api: Callable[[str | None], Any], project_root: str | None = None
     ) -> None:
-        self.root, self.runs_dir, self._api, self.project_root = root, runs_dir, api, project_root
-
-    def _jobs(self) -> list[dict[str, Any]]:
-        return [
-            job
-            for job in self._api(self.project_root).list()
-            if job["kind"] == "verify" and not job["params"].get("implementation_only")
-        ]
-
-    def _job(self, vid: str) -> dict[str, Any] | None:
-        return next((job for job in self._jobs() if job["id"] == vid or job["params"].get("legacy_id") == vid), None)
+        super().__init__(root, api, project_root)
+        self.runs_dir = runs_dir
 
     def load(self, vid: str) -> dict[str, Any]:
-        path = self.root / vid / "job.json"
-        if not JOB_ID.fullmatch(vid) or not path.is_file() or not path.resolve().is_relative_to(self.root.resolve()):
-            raise KeyError(vid)
-        return json.loads(path.read_text(encoding="utf-8"))
+        return self._legacy(vid)
 
     def create(
         self,
@@ -131,7 +121,9 @@ class VerifyManager:
         self._api(self.project_root).stop(found["id"])
 
     def detail(self, vid: str) -> dict[str, Any]:
-        task = self._job(vid)
+        return self._detail(vid, self._job(vid))
+
+    def _detail(self, vid: str, task: dict[str, Any] | None) -> dict[str, Any]:
         if task:
             result = task.get("result", {})
             job = {
@@ -175,18 +167,8 @@ class VerifyManager:
         return {**job, "targets": contract.get("targets") or {}, "comparison": comparison}
 
     def list(self) -> list[dict[str, Any]]:
-        ids = [job["params"].get("legacy_id", job["id"]) for job in self._jobs()]
-        ids += [
-            path.parent.name
-            for path in sorted(self.root.glob("*/job.json"), reverse=True)
-            if path.parent.name not in ids
-        ]
         items = []
-        for vid in ids:
-            try:
-                detail = self.detail(vid)
-            except (KeyError, ValueError, OSError):
-                continue
+        for detail in self._details(self._detail):
             items.append(
                 {
                     key: detail.get(key)

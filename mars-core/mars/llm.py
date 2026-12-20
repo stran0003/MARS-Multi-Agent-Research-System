@@ -24,6 +24,7 @@ from mars.model_errors import (
     ModelAccountError,
     ModelConfigurationError,
     ModelUnavailable,
+    ModelStopped,
     account_failure,
     always_thinking_rejection,
     configuration_failure,
@@ -40,10 +41,6 @@ StateCallback = Callable[[str, dict[str, Any]], None]
 DECISION_RECOVERY = {'retries': 2, 'total_seconds': 120, 'backoff_seconds': 2, 'format_repairs': 2}
 _ALWAYS_THINKING: set[tuple[str, str, str]] = set()
 _THINKING_LOCK = threading.RLock()
-
-
-class ModelStopped(InterruptedError):
-    pass
 
 
 class ModelReplyError(RuntimeError):

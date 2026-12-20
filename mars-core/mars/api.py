@@ -14,7 +14,8 @@ from typing import Any
 
 from mars import jobs
 from mars.osutil import alive, lock, unlock
-from mars.project import RUN_ID, ExecutionContext, Scope, digest, resolve, resolve_path
+from mars.project import ROUTE_ID, RUN_ID, ExecutionContext, Scope, digest, resolve, resolve_path
+from mars.project import route_directories as _route_directories
 
 ROOT = Path(__file__).resolve().parents[1]
 API_VERSION = 16  # Evidence tables, efficiency, memory assets; read-only remote data and remote-only datasets.
@@ -447,7 +448,7 @@ def _run_path(run_id: str, project_root: str | Path | None = None) -> Path:
 
 
 def _route_path(run_id: str, route: str, project_root: str | Path | None) -> Path:
-    if not re.fullmatch(r"[A-Z][A-Za-z0-9_-]*", route):
+    if not ROUTE_ID.fullmatch(route):
         raise ValueError("无效的路线 ID")
     path = _run_path(run_id, project_root) / "step2" / route
     if not path.resolve().is_relative_to(_run_path(run_id, project_root).resolve()):
@@ -1285,9 +1286,7 @@ def add_route_note(run_id: str, route: str, text: str, *, project_root: str | Pa
 
 def route_summaries(run_id: str, *, project_root: str | Path | None = None) -> builtins.list[dict[str, Any]]:
     summaries, run = [], _run_path(run_id, project_root)
-    for route_dir in sorted((run / "step2").glob("[A-Z]*")):
-        if not route_dir.is_dir():
-            continue
+    for route_dir in _route_directories(run):
         _route_path(run_id, route_dir.name, project_root)
         iterations = []
         for path in sorted(route_dir.glob("i*/record.json"), key=lambda p: int(p.parent.name[1:])):

@@ -8,7 +8,7 @@ import yaml
 
 from mars.project import Scope
 from mars.materials import declaration
-from mars.datasets import defaults, select
+from mars.datasets import defaults
 from mars.tools import arguments, schema
 
 STRING = {'type': 'string', 'minLength': 1}

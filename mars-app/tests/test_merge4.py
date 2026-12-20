@@ -20,7 +20,16 @@ from test_figures import archive
 @pytest.fixture
 def director(tmp_path, monkeypatch):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'mars-core/tests'))
+    from mars import director_agent
     from model_upstream import Upstream
+
+    # Exercise the HTTP confirmation and real tool worker with the loopback model.
+    # The director's external coding transport has separate core tests.
+    def loopback_turn(llm, role, messages, schema, *, tag):
+        return schema.model_validate_json(llm.text(role, messages, tag=tag, json_mode=True))
+
+    monkeypatch.setattr(director_agent, 'structured', loopback_turn)
+
     class Peer(Upstream):
         def respond(self, handler, body):
             self.reply(handler, 200, json.dumps({'choices': [{'message': {'content': json.dumps(self.result)}}]}).encode())

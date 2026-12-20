@@ -8,7 +8,18 @@ import signal
 import subprocess
 import time
 from contextlib import suppress
+from pathlib import Path
 from typing import IO, Any
+
+
+def is_within(path: Path, root: Path) -> bool:
+    """Check containment after resolving links, including concurrent Windows updates."""
+    target, base = path.resolve(), root.resolve()
+    # If an entry appears or disappears mid-resolution, Windows may retain the
+    # extended path prefix on only one side. Resolve both again, never strip it.
+    if os.name == "nt" and target.drive != base.drive:
+        target, base = path.resolve(), root.resolve()
+    return target.is_relative_to(base)
 
 
 def disk_full(error) -> bool:

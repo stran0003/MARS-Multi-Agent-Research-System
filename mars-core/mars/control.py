@@ -8,15 +8,20 @@ import time
 from contextlib import contextmanager, nullcontext
 from dataclasses import asdict
 
-from langgraph.types import interrupt
-
-from mars import jobs
+from mars import jobs, osutil
 from mars.objectives import numeric
 from mars.project import digest, rebase
-from mars.llm import ModelStopped
+from mars.model_errors import ModelStopped
 
 MODES = {"key": "key", "step": "step", "ai": "ai", "key_nodes": "key", "stepwise": "step", "ai_takeover": "ai"}
 HUMAN_CHOICE = {"contract", "paused", "training_target"}
+
+
+def interrupt(value):
+    # Starting a worker needs the control files, but only an approval needs LangGraph.
+    from langgraph.types import interrupt as pause
+
+    return pause(value)
 
 
 class ResearchStopped(ModelStopped):
@@ -35,7 +40,7 @@ class EvaluationFailure(RuntimeError):
 
 def read(run_dir, name="control.json") -> dict:
     path = run_dir / name
-    if not path.resolve().is_relative_to(run_dir.resolve()):
+    if not osutil.is_within(path, run_dir):
         raise ValueError("研究控制文件越过运行目录")
     data = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
     snapshot = run_dir / 'execution.json'

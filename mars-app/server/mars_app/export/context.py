@@ -49,13 +49,6 @@ PROPOSAL_FIELDS = [
 ]
 
 
-def _json(path: Path, default: Any = None) -> Any:
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return default
-
-
 def _plots(run_dir: Path, route_id: str, iteration: int | None, keys: Any, prefix: str | tuple[str, ...]) -> list[Path]:
     """The images the core copied into runs/ for one stage and dataset (keys like screen_<dataset>_<file>.png)."""
     found = [
@@ -140,7 +133,7 @@ def _iteration(run_dir: Path, route_id: str, row: dict[str, Any]) -> dict[str, A
 
 
 def _handoff(round_dir: Path) -> list[dict[str, Any]]:
-    packages = _json(round_dir / "handoff.json", []) or []
+    packages = artifacts.read_json(round_dir / "handoff.json", []) or []
     return [
         {
             "id": p.get("id"),
@@ -182,7 +175,7 @@ def gather(run_dir: Path, api: ModuleType) -> dict[str, Any]:
     rounds = []
     for round_ in detail["step1"]:
         rounds.append({**round_, "handoff_details": _handoff(run_dir / "step1" / round_["round"])})
-    baseline_screen = _json(run_dir / "step2/baseline_screen.json", {}) or {}
+    baseline_screen = artifacts.read_json(run_dir / "step2/baseline_screen.json", {}) or {}
     plot_root = run_dir / 'step2/plots'
     stored = [
         p.relative_to(plot_root).as_posix()

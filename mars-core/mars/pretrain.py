@@ -83,6 +83,18 @@ def consistency(run, workdir, task, implementation, checks):
         return {'passed': False, 'method': 'project_checks', 'checks': checks}
     claims = task.get('implementation_claims') or {}
     for check, expected in claims.items():
+        # Some proposals wrap a single measured field as {"check.field": {"value": n}}.
+        # Exact registered names win. Never discard extra constraints or infer missing measurements.
+        root, _, path = check.partition('.')
+        if (
+            check not in checks
+            and root in checks
+            and path
+            and expected.get('value') is not None
+            and expected.get('expected', True) is True
+            and expected.keys() <= {'value', 'expected'}
+        ):
+            check, expected = root, {path: expected['value']}
         for name, wanted in expected.items():
             values = field(checks.get(check, {}), name)
             if not values or any(value != wanted for value in values):
@@ -161,7 +173,7 @@ def duplicate(run, signature, own_path, candidate=None):
         *(run.run_dir / 'step1').glob('r*/pretests/*/record.json'),
     ]
     for path in sorted(paths):
-        relative = str(path.relative_to(run.run_dir))
+        relative = path.relative_to(run.run_dir).as_posix()
         if relative == own_path:
             continue
         record = run.load(relative)
@@ -192,7 +204,7 @@ def measure(evolver, prepared, call, record_path):
         return call(), None
     folder = run.path(f'novelty/{signature}/evidence.json').parent
     with jobs.control(folder):
-        path = str((folder / 'evidence.json').relative_to(run.run_dir))
+        path = (folder / 'evidence.json').relative_to(run.run_dir).as_posix()
         owner = Path(prepared['workdir']).name
         saved = run.load(path) if run.has(path) else None
         repeated = prepared.get('duplicate_of')

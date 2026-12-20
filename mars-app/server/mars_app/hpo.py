@@ -2,18 +2,16 @@
 
 from __future__ import annotations
 
-import json
-import re
 import statistics
-from pathlib import Path
 from typing import Any, Callable
 
-
 from mars_app.gpu import MAX_PARALLEL
+from mars_app.tasks import LEGACY_ID, TaskManager
+
+STUDY_ID = LEGACY_ID
 
 MAX_TRIALS = 200
 SEARCHABLE_TYPES = {"float", "int", "str", "bool", "categorical"}
-STUDY_ID = re.compile(r"^[0-9]{8}-[0-9]{6}-[0-9a-f]{4}$")
 
 
 def _number(value: Any, kind: str) -> float | int:
@@ -128,21 +126,12 @@ def aggregate(values: list[float]) -> float:
     return statistics.mean(values)
 
 
-class HpoManager:
-    def __init__(self, root: Path, api: Callable[[str | None], Any], project_root: str | None = None) -> None:
-        self.root, self._api, self.project_root = root, api, project_root
-
-    def _jobs(self) -> list[dict[str, Any]]:
-        return [job for job in self._api(self.project_root).list() if job["kind"] == "hpo"]
-
-    def _job(self, sid: str) -> dict[str, Any] | None:
-        return next((job for job in self._jobs() if job["id"] == sid or job["params"].get("legacy_id") == sid), None)
+class HpoManager(TaskManager):
+    kind = "hpo"
+    legacy_file = "spec.json"
 
     def spec(self, sid: str) -> dict[str, Any]:
-        path = self.root / sid / "spec.json"
-        if not STUDY_ID.fullmatch(sid) or not path.is_file() or not path.resolve().is_relative_to(self.root.resolve()):
-            raise KeyError(sid)
-        return json.loads(path.read_text(encoding="utf-8"))
+        return self._legacy(sid)
 
     def create(self, spec: dict[str, Any]) -> str:
         return self._api(self.project_root).submit("hpo", spec)
@@ -164,7 +153,9 @@ class HpoManager:
         self._api(self.project_root).stop(found["id"])
 
     def detail(self, sid: str) -> dict[str, Any]:
-        found = self._job(sid)
+        return self._detail(sid, self._job(sid))
+
+    def _detail(self, sid: str, found: dict[str, Any] | None) -> dict[str, Any]:
         if found:
             data = self._api(self.project_root).job_detail(found["id"])
             return {
@@ -189,16 +180,4 @@ class HpoManager:
         return data
 
     def list(self) -> list[dict[str, Any]]:
-        ids = [job["params"].get("legacy_id", job["id"]) for job in self._jobs()]
-        ids += [
-            path.parent.name
-            for path in sorted(self.root.glob("*/spec.json"), reverse=True)
-            if path.parent.name not in ids
-        ]
-        items = []
-        for sid in ids:
-            try:
-                items.append(self.detail(sid))
-            except (KeyError, ValueError, OSError):
-                continue
-        return items
+        return list(self._details(self._detail))

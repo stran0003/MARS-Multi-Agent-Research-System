@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 import pytest
-
+from link_helpers import link_path
 from mars_app import artifacts, core
 from mars_app.launcher import validate_contract
 
@@ -69,12 +69,15 @@ def test_followups_are_scoped_to_the_run_and_reports_folder(tmp_path: Path) -> N
     _write(path, {"run_id": "another-project", "experiments": [group]})
     assert artifacts.followups(reports, "demo") == []
     path.unlink()
-    outside = tmp_path / "private.json"
+    outside = tmp_path / "private/followups.json"
     _write(outside, {"run_id": "demo", "experiments": [group]})
     try:
         path.symlink_to(outside)
-    except OSError:
-        pytest.skip("symlinks unavailable")
+    except OSError as error:
+        if getattr(error, "winerror", None) != 1314:
+            raise
+        path.parent.rmdir()
+        link_path(path.parent, outside.parent)
     assert artifacts.followups(reports, "demo") == []
 
 

@@ -397,7 +397,7 @@ def test_moved_job_context_uses_current_root_not_recorded_absolute_path(coding_r
     for name in ['budget.json', 'approvals.json']:
         assert read(restored.run_dir, name)['path'] == str(restored.kernel.base)
     moved_candidate = restored.kernel.candidates / 'moving'
-    assert git(moved_candidate, 'rev-parse', '--show-toplevel') == str(moved_candidate)
+    assert Path(git(moved_candidate, 'rev-parse', '--show-toplevel')) == moved_candidate
     assert 'preserved scratch' in (moved_candidate / 'model.py').read_text()
     packed, manifest = prepare_call(restored.llm, 'coder', [{'role': 'user', 'content': 'resume'}], 'coder.gateway', {})
     assert (destination / manifest).is_file() and packed
@@ -442,7 +442,8 @@ def test_running_worker_moves_then_resumes_without_symlink_or_repeated_evaluatio
         api.stop(identity, project_root=root, wait_seconds=1)
 
 
-def test_resume_preserves_orphan_evaluation_but_explicit_stop_ends_it(toy, monkeypatch):
+def test_resume_recovers_inflight_evaluation_and_explicit_stop_ends_it(toy, monkeypatch):
+    import os
     import time
     from mars import api
     from job_helpers import configure, completed, records, verify_params, wait_for, kill_worker
@@ -453,16 +454,28 @@ def test_resume_preserves_orphan_evaluation_but_explicit_stop_ends_it(toy, monke
     identity = api.submit('verify', verify_params(toy), project_root=toy)
     path = jobs.directory(identity, toy)
     try:
-        wait_for(lambda: records(ledger))
+        first = wait_for(lambda: records(ledger))[0]
         kill_worker(toy, identity)
-        assert jobs._evaluation_groups(path)
+        # Windows closes the worker's Job Object and terminates its evaluator.
+        # POSIX keeps the evaluator alive in its own process group.
+        if os.name == 'nt':
+            wait_for(lambda: not jobs.process_alive(first['pid']))
+        else:
+            assert jobs._evaluation_groups(path)
         api.resume(identity, project_root=toy)
         wait_for(lambda: api.status(identity, project_root=toy)['running'])
+        if os.name == 'nt':
+            wait_for(lambda: len(records(ledger)) >= 2)
+            restarted = records(ledger)[1]
+            assert restarted['key'] == first['key'] and jobs.process_alive(restarted['pid'])
         api.stop(identity, project_root=toy, wait_seconds=2)
-        wait_for(lambda: not jobs._evaluation_groups(path))
+        if os.name == 'nt':
+            wait_for(lambda: not jobs.process_alive(restarted['pid']))
+        else:
+            wait_for(lambda: not jobs._evaluation_groups(path))
         gate.unlink()
         time.sleep(0.6)
-        assert completed(ledger) == [] and len(records(ledger)) == 1
+        assert completed(ledger) == [] and len(records(ledger)) == (2 if os.name == 'nt' else 1)
     finally:
         gate.unlink(missing_ok=True)
         api.stop(identity, project_root=toy, wait_seconds=1)

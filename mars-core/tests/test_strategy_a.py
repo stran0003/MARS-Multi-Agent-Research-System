@@ -402,6 +402,21 @@ def test_code_repair_keeps_prior_candidate_and_original_comparison_parent(config
     assert route['parent'] == original_parent
 
 
+@pytest.mark.parametrize(
+    'claim, passed',
+    [({'value': 4, 'expected': True}, True), ({'value': 4}, True), ({'value': 3}, False),
+     ({'value': 4, 'expected': False}, False), ({'value': 4, 'unit': 'x'}, False)],
+)
+def test_dotted_project_claim_still_requires_exact_measurement(claim, passed):
+    from mars import pretrain
+
+    task = {'implementation_claims': {'build.params': claim}}
+    checks = {'build': {'ok': True, 'params': 4}}
+    result = pretrain.consistency(None, None, task, {'method': 'config_direct'}, checks)
+    assert result['passed'] is passed
+    assert not pretrain.consistency(None, None, task, {'method': 'config_direct'}, {})['passed']
+
+
 def test_implementation_claim_mismatch_is_returned_before_any_training(configured, monkeypatch):
     run, evolver, route, _, _ = configured
     route['proposal']['implementation_claims'] = {'build': {'params': 999, 'shape': [2, 2]}}

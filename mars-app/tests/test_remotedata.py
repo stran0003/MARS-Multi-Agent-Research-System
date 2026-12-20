@@ -3,7 +3,7 @@
 import shlex
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import pytest
 import yaml
@@ -50,7 +50,9 @@ def offline(tmp_path, monkeypatch):
             return local_run(argv, **kwargs)
         calls.append(argv)
         command = shlex.split(shlex.split(argv[-1])[0])
+        # The remote API accepts POSIX paths even when the offline executor runs on Windows.
         command[0] = sys.executable
+        command[3] = str(server / PurePosixPath(command[3]).relative_to('/server'))
         return local_run(command, **kwargs)
 
     monkeypatch.setattr(subprocess, 'run', offline_ssh)
@@ -62,10 +64,10 @@ def offline(tmp_path, monkeypatch):
         return JSONResponse({'detail': str(error)}, status_code=400)
 
     app.include_router(workspace_routes.routes(store, lambda: api))
-    return store, TestClient(app), server, calls
+    return store, TestClient(app), PurePosixPath('/server'), calls
 
 
-def test_directory_http_uses_machine_profile_and_reports_errors_without_writes(offline):
+def test_directory_http_uses_machine_profile_and_reports_errors_without_writes(offline, tmp_path):
     _, client, server, calls = offline
     response = client.post('/api/projects/remote-directory', json={'name': 'offline', 'path': str(server)})
     assert response.status_code == 200, response.text
@@ -84,7 +86,7 @@ def test_directory_http_uses_machine_profile_and_reports_errors_without_writes(o
     assert missing.status_code == 400 and 'absent' in missing.text
     unknown = client.post('/api/projects/remote-directory', json={'name': 'unknown', 'path': str(server)})
     assert unknown.status_code == 400 and 'unknown' in unknown.text
-    assert len(calls) == 3 and (server / 'sample.csv').read_bytes() == b'12345'
+    assert len(calls) == 3 and (tmp_path / 'server/sample.csv').read_bytes() == b'12345'
 
 
 @pytest.mark.parametrize('demo', [False, True])
@@ -93,7 +95,7 @@ def test_directory_is_available_before_creation_and_from_a_read_only_project(off
 
     store, _, server, _ = offline
     monkeypatch.setattr(main.project_store, 'core_root', store.core_root)
-    monkeypatch.setattr(main.project_store, 'get', lambda _: {'connected': False, 'demo': demo, 'builtin': True})
+    monkeypatch.setattr(main.project_store, 'get', lambda _, *, include_activity=True: {'connected': False, 'demo': demo, 'builtin': True})
     with TestClient(main.app, base_url='http://127.0.0.1') as client:
         response = client.post('/api/projects/remote-directory', json={'name': 'offline', 'path': str(server)})
     assert response.status_code == 200, response.text
@@ -122,7 +124,7 @@ def test_wizard_preflight_creation_and_management_preserve_remote_location_and_s
     assert created.status_code == 200, created.text
     saved = yaml.safe_load((root / '.mars/project.yaml').read_text())['datasets'][0]
     assert saved['location'] == 'remote' and saved['data'] == str(server / 'sample.csv') and saved['remote_size'] == 5
-    assert not (root / 'data/sample.csv').exists() and (server / 'sample.csv').read_bytes() == b'12345'
+    assert not (root / 'data/sample.csv').exists() and (tmp_path / 'server/sample.csv').read_bytes() == b'12345'
     scoped = core.Scoped(api, str(root))
     client.app.include_router(onboarding_routes.routes(lambda: scoped))
     response = client.post(

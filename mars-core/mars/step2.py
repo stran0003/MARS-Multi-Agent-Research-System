@@ -1105,7 +1105,6 @@ class Evolver:
     def _confirm(self, workdir: Path, route: dict, record: dict) -> dict:
         self.run.check_integrity('stage:step2.confirm')
         config = self.budget["verify"]
-        seed = int(config["seed"])
         seeds = confirmation_seeds(self.run)
         base_results = self.ledger.evaluate_many(
             [

@@ -1,9 +1,10 @@
+import { useTaskDetail, useTaskList } from '../useTask';
 import { BaselineDelta } from '../components/Metrics';
 import { useDatasetNames } from '../useDatasetName';
 import { formatDuration } from '../format';
 import { DatasetPicker } from '../components/Datasets';
 import { useEffect, useState } from 'react';
-import { api, type MetricsDecl, type VerifyComparisonRow, type VerifyDetail, type VerifyMeta, type VerifySummary } from '../api';
+import { api, type MetricsDecl, type VerifyComparisonRow, type VerifyMeta } from '../api';
 import { ErrorNote, Identifier, errorText, datasetOrder, num } from '../components/ui';
 import { ExecutionEnvironmentPicker, useExecutionEnvironment } from '../components/ExecutionEnvironment';
 import { useT } from '../prefs';
@@ -28,18 +29,7 @@ export function VerifyList() {
   const datasetNames = useDatasetNames();
   const t = useT();
   const demo = Boolean(useProjects().current?.demo);
-  const [items, setItems] = useState<VerifySummary[] | null>(null);
-  const [error, setError] = useState('');
-  useEffect(() => {
-    let alive = true;
-    const load = () => api.verifyList().then((x) => alive && setItems(x), (e: Error) => alive && setError(e.message));
-    load();
-    const timer = window.setInterval(load, 15000);
-    return () => {
-      alive = false;
-      window.clearInterval(timer);
-    };
-  }, []);
+  const { items, error } = useTaskList(api.verifyList);
   return (
     <section>
       <div className="page-head">
@@ -235,43 +225,15 @@ function ComparisonTable({ row, metrics }: { row: VerifyComparisonRow; metrics: 
 
 export function VerifyView({ id }: { id: string }) {
   const datasetNames = useDatasetNames();
-  const confirm = useConfirm();
   const t = useT();
   const demo = Boolean(useProjects().current?.demo);
-  const [job, setJob] = useState<VerifyDetail | null>(null);
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    let alive = true;
-    const load = () => api.verify(id).then((j) => alive && (setJob(j), setError('')), (e: Error) => alive && setError(e.message));
-    load();
-    const timer = window.setInterval(load, 10000);
-    return () => {
-      alive = false;
-      window.clearInterval(timer);
-    };
-  }, [id]);
+  const { data: job, error, busy, control } = useTaskDetail(id, api.verify, api.verifyControl, {
+    stop: t('停止验证？'), resume: t('继续验证？'),
+  });
 
   if (!job) return error ? <ErrorNote error={error} /> : <p className="muted">{t('正在读取…')}</p>;
   const impl = job.implementation;
   const cmp = job.comparison;
-
-  const control = async (action: 'stop' | 'resume') => {
-    const prompt = action === 'stop'
-      ? t('停止验证？')
-      : t('继续验证？');
-    if (!(await confirm(prompt))) return;
-    setBusy(true);
-    try {
-      await api.verifyControl(id, action);
-      setJob(await api.verify(id));
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const steps: [string, boolean, boolean][] = [
     ['实现', job.stage === 'implementing', impl !== null],

@@ -6,6 +6,10 @@ import json
 import re
 
 
+class ModelStopped(InterruptedError):
+    pass
+
+
 class ModelUnavailable(RuntimeError):
     pass
 

@@ -1,0 +1,43 @@
+# Frozen exceptions in upstream c1d9dee. Remove entries as code is migrated.
+# No directory globs: a new file or dependency must satisfy every applicable rule.
+oversize = [
+    "mars/activity.py", "mars/api.py", "mars/cli.py", "mars/codingagent.py",
+    "mars/commands.py", "mars/config_edit.py", "mars/context.py", "mars/control.py",
+    "mars/director.py", "mars/figures.py", "mars/gates.py", "mars/graph.py",
+    "mars/inspection.py", "mars/jobs.py", "mars/llm.py", "mars/memory_library.py",
+    "mars/modelcheck.py", "mars/onboarding.py", "mars/project.py", "mars/report.py",
+    "mars/research.py", "mars/schemas.py", "mars/step1.py", "mars/step2.py",
+    "mars/store.py", "mars/tools.py", "mars/worker.py", "mars/workspace.py",
+    "mars_memory/projection.py", "mars_memory/summaries.py",
+    "mars_app/artifacts.py", "mars_app/main.py", "mars_app/projects.py",
+    "mars_app/sysview/context_flow.py", "mars_app/sysview/trace.py",
+]
+implicit_exports = ["mars", "mars_app", "mars_app.export", "mars_app.sysview"]
+subpackage_cycles = [["mars_app.sysview.context_flow", "mars_app.sysview.trace"]]
+
+[private_imports]
+"mars.jobs" = ["mars.api._validate_approval"]
+"mars.memory_library_writeback" = ["mars.memory_library._absolute"]
+"mars.pretrain" = ["mars.step1._similarity"]
+"mars.recycle" = ["mars.api._process"]
+"mars.remote" = ["mars.project._profile", "mars.project._profile_id"]
+"mars.tools" = ["mars.api._kernel"]
+"mars.worker" = ["mars.cli._invoke", "mars.cli._lock"]
+"mars_app.presentation" = ["mars_app.figure_routes._flat"]
+
+[private_attributes]
+"mars.api" = ["mars.figures._path", "mars.jobs._evaluation_groups", "mars.jobs._terminate"]
+"mars.commands" = ["mars.api._preflight", "mars.jobs._launch"]
+"mars.doctor" = ["mars.api._kernel"]
+"mars.onboarding" = ["mars.jobs._launch"]
+"mars.plot_request" = ["mars.figures._numeric"]
+"mars.report" = ["mars.figures._matches"]
+"mars.step2" = ["mars.jobs._model_state"]
+"mars.tools" = ["mars.jobs._terminate"]
+"mars.worker" = ["mars.api._kernel", "mars.api._prepare_task", "mars.api._run_path"]
+"mars_app.library" = ["mars_app.artifacts._json"]
+"mars_app.main" = ["mars_app.artifacts._json"]
+"mars_app.presentation" = ["mars_app.artifacts._json"]
+"mars_app.projects" = ["mars_app.artifacts._json", "mars_app.scaffold._outside", "mars_app.scaffold._source"]
+"mars_app.sysview" = ["mars_app.sysview.context_flow._read"]
+"mars_app.sysview.context_flow" = ["mars_app.sysview.trace._calls"]

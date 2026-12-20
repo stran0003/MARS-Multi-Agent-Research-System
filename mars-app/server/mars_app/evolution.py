@@ -17,13 +17,6 @@ from typing import Any
 from mars_app import artifacts, replay
 
 
-def _load(path: Path, default: Any = None) -> Any:
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return default
-
-
 def _short(text: Any, limit: int) -> str:
     text = " ".join(str(text or "").split())
     return text if len(text) <= limit else text[: limit - 1] + "…"
@@ -77,13 +70,13 @@ def step1_story(run_dir: Path, round_name: str, focus: str | None = None) -> dic
     d = Path(run_dir) / "step1" / round_name
     if not d.is_dir():
         return None
-    analysis = _load(d / "analysis.json", {}) or {}
-    log = _load(d / "search_log.json", []) or []
-    sources = _load(d / "sources.json", []) or []
-    cards = _load(d / "cards.json", []) or []
-    ranking = _load(d / "ranking.json", []) or []
-    judged = _load(d / "judged_proposals.json") or _load(d / "debate.json", []) or []
-    handoff = [h.get("id") for h in _load(d / "handoff.json", []) or [] if isinstance(h, dict)]
+    analysis = artifacts.read_json(d / "analysis.json", {}) or {}
+    log = artifacts.read_json(d / "search_log.json", []) or []
+    sources = artifacts.read_json(d / "sources.json", []) or []
+    cards = artifacts.read_json(d / "cards.json", []) or []
+    ranking = artifacts.read_json(d / "ranking.json", []) or []
+    judged = artifacts.read_json(d / "judged_proposals.json") or artifacts.read_json(d / "debate.json", []) or []
+    handoff = [h.get("id") for h in artifacts.read_json(d / "handoff.json", []) or [] if isinstance(h, dict)]
     budget = (artifacts.contract(run_dir).get("budget") or {}).get("research_sources")
 
     rqs = [
@@ -249,7 +242,7 @@ def human_events(run_dir: Path) -> list[dict[str, Any]]:
 
 def round_of(run_dir: Path, route: str) -> str | None:
     for path in sorted((Path(run_dir) / "step1").glob("r*/ranking.json")):
-        if any(r.get("id") == route for r in _load(path, []) or []):
+        if any(r.get("id") == route for r in artifacts.read_json(path, []) or []):
             return path.parent.name
     return None
 
@@ -281,7 +274,8 @@ def build_evolution(
     rounds: list[dict[str, Any]] = []
     if lineage:
         for step in lineage["steps"]:
-            record = _load(run_dir / "step2" / lineage["route"] / f"i{step['iteration']}" / "record.json", {}) or {}
+            record_path = run_dir / "step2" / lineage["route"] / f"i{step['iteration']}" / "record.json"
+            record = artifacts.read_json(record_path, {}) or {}
             task = record.get("task") or {}
             decision = record.get("decision") or {}
             ev = record.get("evidence") or {}

@@ -20,8 +20,8 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from mars import osutil
-from mars.jobs import atomic_json
-from mars.project import ROOT, ExecutionContext, fill, project_id
+from mars.jobs import atomic_json, atomic_text
+from mars.project import ExecutionContext, fill, project_id
 from mars_memory.model import finite
 
 GIT_ID = ["-c", "user.name=MARS", "-c", "user.email=mars@localhost"]
@@ -211,7 +211,7 @@ class Workspace:
 
     def create_candidate(self, name: str, parent: str = "mars/base") -> Path:
         path = self.candidates / name
-        if not path.resolve().is_relative_to(self.workspace.resolve()):
+        if not osutil.is_within(path, self.workspace):
             raise ValueError("候选路径越过项目绑定工作区")
         with self._git_lock:
             if path.exists():
@@ -257,14 +257,16 @@ class Workspace:
         )
         if admin is None:  # not a worktree this kernel created (e.g. a standalone checkout): nothing to restore
             return False
-        expected = f"gitdir: {admin}\n"
-        if pointer.is_file() and pointer.read_text(encoding="utf-8") == expected:
+        # Git for Windows writes forward slashes. Older MARS repairs used native separators.
+        expected = f"gitdir: {admin.as_posix()}\n"
+        if pointer.is_file() and pointer.read_text(encoding="utf-8") in (expected, f"gitdir: {admin}\n"):
             return False
         if pointer.is_dir():
             import shutil
 
             shutil.rmtree(pointer)
-        pointer.write_text(expected, encoding="utf-8")
+        # Replace a redirected pointer without opening a hidden Windows file in truncate mode.
+        atomic_text(pointer, expected)
         return True
 
     def commit(self, workdir: Path, message: str) -> str:

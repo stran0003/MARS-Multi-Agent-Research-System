@@ -1027,6 +1027,27 @@ def hpo_create(body: StudyRequest) -> dict[str, Any]:
     return {"id": _manager('hpo').create({**spec, "project_root": _project_root()})}
 
 
+def _task_control(kind: str, identity: str, action: str) -> dict[str, Any]:
+    if action not in ("stop", "resume"):
+        raise HTTPException(404, f"未知操作 {action}")
+    # Invalid HPO parameters remain input errors (400). Verify uses 409 for invalid state.
+    conflicts = (RuntimeError,) if kind == "hpo" else (RuntimeError, ValueError)
+    try:
+        manager = _manager(kind)
+        if action == "stop":
+            manager.stop(identity)
+        elif kind == "hpo":
+            manager.start(identity)
+        else:
+            manager.resume(identity)
+    except KeyError as error:
+        label = "寻优" if kind == "hpo" else "验证"
+        raise HTTPException(404, f"{label} {identity} 不存在") from error
+    except conflicts as error:
+        raise HTTPException(409, str(error)) from error
+    return {"id": identity, "action": action}
+
+
 @app.get("/api/hpo/{sid}")
 def hpo_detail(sid: str) -> dict[str, Any]:
     try:
@@ -1037,18 +1058,7 @@ def hpo_detail(sid: str) -> dict[str, Any]:
 
 @app.post("/api/hpo/{sid}/{action}")
 def hpo_control(sid: str, action: str) -> dict[str, Any]:
-    try:
-        if action == "stop":
-            _manager('hpo').stop(sid)
-        elif action == "resume":
-            _manager('hpo').start(sid)
-        else:
-            raise HTTPException(404, f"未知操作 {action}")
-    except KeyError as error:
-        raise HTTPException(404, f"寻优 {sid} 不存在") from error
-    except RuntimeError as error:
-        raise HTTPException(409, str(error)) from error
-    return {"id": sid, "action": action}
+    return _task_control("hpo", sid, action)
 
 
 # ----- simulation verification (implement → evaluate candidate and baseline) -----
@@ -1072,15 +1082,7 @@ def verify_meta() -> dict[str, Any]:
         "datasets": api.search_space().get("datasets", []),
         "max_parallel": gpu.MAX_PARALLEL,
         "parents": [
-            {
-                "branch": c["branch"],
-                'run_title': c['run_title'],
-                "label": c['label'],
-                "change": c["change"],
-                "run_id": c["run_id"],
-                "route": c["route"],
-                "iteration": c["iteration"],
-            }
+            {key: c[key] for key in ("branch", "run_title", "label", "change", "run_id", "route", "iteration")}
             for c in _candidates(api)
             if c.get("branch")
         ],
@@ -1135,18 +1137,7 @@ def verify_detail(vid: str) -> dict[str, Any]:
 
 @app.post("/api/verify/{vid}/{action}")
 def verify_control(vid: str, action: str) -> dict[str, Any]:
-    try:
-        if action == "stop":
-            _manager('verify').stop(vid)
-        elif action == "resume":
-            _manager('verify').resume(vid)
-        else:
-            raise HTTPException(404, f"未知操作 {action}")
-    except KeyError as error:
-        raise HTTPException(404, f"验证 {vid} 不存在") from error
-    except (RuntimeError, ValueError) as error:
-        raise HTTPException(409, str(error)) from error
-    return {"id": vid, "action": action}
+    return _task_control("verify", vid, action)
 
 
 # ----- refine (the user's own design evolves near itself) -----

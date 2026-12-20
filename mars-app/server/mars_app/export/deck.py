@@ -23,8 +23,6 @@ from mars_app.export.fmt import (
     pair,
     score,
     short,
-    signed,
-    target,
 )
 
 P = "http://schemas.openxmlformats.org/presentationml/2006/main"

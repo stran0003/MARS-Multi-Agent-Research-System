@@ -127,6 +127,39 @@ def test_service_kill_and_startup_recovery(project: Path, tmp_path: Path, kind: 
         close_server(process, client)
 
 
+@pytest.mark.parametrize("kind", ["verify", "hpo"])
+def test_task_list_reads_one_snapshot_and_merges_legacy_files(tmp_path: Path, kind: str):
+    legacy = "20261216-111111-0001"
+
+    class Project:
+        calls = 0
+
+        def list(self):
+            self.calls += 1
+            return [
+                {"id": "first", "kind": kind, "params": {"legacy_id": legacy, "run_id": "r"},
+                 "state": "completed", "created_at": 1, "running": False},
+                {"id": "second", "kind": kind, "params": {"run_id": "r"},
+                 "state": "interrupted", "created_at": 2, "running": False},
+                {"id": "internal", "kind": "verify", "params": {"implementation_only": True}},
+            ]
+
+        def job_detail(self, identity):
+            return {"id": identity, "result": {}, "state": "completed", "running": False}
+
+        def compare_verification(self, *args, **kwargs):
+            return {"all_ok": True}
+
+    project = Project()
+    (tmp_path / legacy).mkdir()
+    for name in ("job.json", "spec.json"):
+        (tmp_path / legacy / name).write_text("{}")
+    manager = (hpo.HpoManager(tmp_path, lambda _: project) if kind == "hpo"
+               else verify.VerifyManager(tmp_path, tmp_path, lambda _: project))
+    assert [row["id"] for row in manager.list()] == [legacy, "second"]
+    assert project.calls == 1
+
+
 def test_managers_submit_and_reopen_legacy_views(project: Path, tmp_path: Path) -> None:
     api = scoped(str(project))
     manager = hpo.HpoManager(tmp_path / "legacy-hpo", scoped, str(project))
@@ -211,7 +244,15 @@ def prepared_research(project, mode):
         run.save(f'step1/r0/{name}.json', value)
     for iteration in (1, 2):
         checkout = run.kernel.create_candidate(f'detached-study-P00-i{iteration}')
-        (checkout / 'model.py').write_text('def features(x):\n    return [1.0, x, x*x]\n')
+        # Pair each saved implementation with its actual task. Generating a new task here
+        # can request unrelated configuration repairs during the budget/approval test.
+        features = '1.0, x, x*x' if iteration == 1 else '1.0, x, x*x, x*x*x'
+        (checkout / 'model.py').write_text(f'def features(x):\n    return [{features}]\n')
+        run.save(f'step2/P00/i{iteration}/task.json', {
+            'summary': 'Expand the toy feature map',
+            'implementation_spec': f'Return [{features}] from features(x)',
+            'implementation_claims': {'build': {'params': iteration + 2}},
+        })
         commit = run.kernel.commit(checkout, f'Prepare test implementation {iteration}')
         run.save(f'step2/P00/i{iteration}/implementation.json', {'commit': commit, 'implementation': {'ok': True, 'turns': []}})
     return run, task_path

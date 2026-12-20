@@ -6,9 +6,19 @@ import copy
 import json
 import re
 import unicodedata
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictStr, model_validator, create_model
+
+
+ImplementationClaims = Annotated[
+    dict[str, dict[str, Any]],
+    Field(
+        default_factory=dict,
+        description='Only registered project checks with real output fields and expected values. '
+        'Put structural requirements in implementation_spec. Leave empty when no check reports the value.',
+    ),
+]
 
 
 class ContentModel(BaseModel):
@@ -210,11 +220,7 @@ class Proposal(ContentModel):
     config_change: ConfigChange | None = Field(
         default=None, description='optional complete configuration assignment plan'
     )
-    implementation_claims: dict[str, dict[str, Any]] = Field(
-        default_factory=dict,
-        description='Only registered project checks with real output fields and expected values. '
-        'Put structural requirements in implementation_spec. Leave empty when no check reports the value.',
-    )
+    implementation_claims: ImplementationClaims
     resource_spec: dict[str, Any] = Field(
         default_factory=dict, description='Machine readable input for the project resource command'
     )
@@ -473,11 +479,7 @@ class NextChange(ContentModel):
     config_change: ConfigChange | None = Field(
         default=None, description='optional complete configuration assignment plan'
     )
-    implementation_claims: dict[str, dict[str, Any]] = Field(
-        default_factory=dict,
-        description='Only registered project checks with real output fields and expected values. '
-        'Put structural requirements in implementation_spec. Leave empty when no check reports the value.',
-    )
+    implementation_claims: ImplementationClaims
     diagnostics: list[Diagnostic] = Field(
         default_factory=list,
         max_length=2,

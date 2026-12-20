@@ -12,7 +12,7 @@ from test_research_control import research_api
                                        ('awaiting_approval', None), ('completed', 'ValueError: old failure'), ('completed', None)])
 def test_research_badges_and_inbox_respect_current_task_state(research_api, monkeypatch, state, error):
     root, client = research_api
-    monkeypatch.setattr(main.project_store, 'get', lambda pid: {'connected': True, 'demo': False, 'path': str(root),
+    monkeypatch.setattr(main.project_store, 'get', lambda pid, *, include_activity=True: {'connected': True, 'demo': False, 'path': str(root),
                                                               'builtin': False, 'reports_dir': str(root / 'reports')})
     run = root / 'runs/research'
     (run / 'result.json').write_text(json.dumps({'result_level': 'not_reached', 'frontier': []}))

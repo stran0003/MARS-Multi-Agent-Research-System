@@ -220,7 +220,7 @@ def overview(runs: Path, datasets: list[str] | None = None, *, hidden: tuple[str
         if not latest:
             latest = spec
         stats["runs"] += 1
-        stats["routes"] += len([p for p in (run / "step2").glob("[A-Z]*") if p.is_dir()])
+        stats["routes"] += len(artifacts.route_directories(run))
         for file in (run / "step1").glob("r*/sources.json"):
             sources = artifacts._json(file, [])
             stats["sources"] += len(sources) if isinstance(sources, list) else 0

@@ -48,22 +48,8 @@ def validate(contract):
         raise ValueError('budget.holdout.datasets 需要非空数据集或标签列表')
     if not isinstance(policy, dict) or set(policy) - DEFAULTS.keys():
         raise ValueError('strategy 包含未知字段')
-    for key in (
-        'pretest',
-        'pretrain_checks',
-        'resume_training',
-        'early_stop',
-        'adaptive_seeds',
-        'program_gate',
-        'predictions',
-        'holdout',
-        'block_ledger',
-        'evidence_tables',
-        'second_generation',
-        'literature_memory',
-        'pipeline',
-    ):
-        if type(policy.get(key, True)) is not bool:
+    for key, default in DEFAULTS.items():
+        if type(default) is bool and type(policy.get(key, default)) is not bool:
             raise ValueError(f'strategy.{key} 必须是布尔值')
     from mars.objectives import numeric
 

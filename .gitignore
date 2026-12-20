@@ -4,7 +4,6 @@ __pycache__/
 *.pyc
 .venv/
 .pytest_cache/
-runs/
 workspace/
 node_modules/
 *.egg-info/
@@ -13,9 +12,14 @@ node_modules/
 .ruff_cache/
 .coverage
 htmlcov/
-REPORT_*.md
 bench/results/
+
+# Runtime state and local configuration can live at any project depth.
+# Ignored does not mean disposable: runs/ holds checkpoints and local/ holds settings.
+runs/
 local/
+REPORT_*.md
+
 *.log
 *.tmp
 *.swp

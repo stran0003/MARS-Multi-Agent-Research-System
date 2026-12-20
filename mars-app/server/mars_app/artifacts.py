@@ -33,11 +33,16 @@ RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$")
 IMAGE_SUFFIXES = {'.png', '.svg', '.jpg', '.jpeg', '.webp'}
 
 
-def _json(path: Path, default: Any = None) -> Any:
+def read_json(path: Path, default: Any = None) -> Any:
+    """Read a run artifact, falling back while the file is missing or incomplete."""
     try:
         return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return default
+
+
+# Keep existing readers compatible while new callers use the public helper.
+_json = read_json
 
 
 def is_run_dir(path: Path) -> bool:
@@ -377,10 +382,6 @@ def datasets_of(*groups: dict[str, Any]) -> list[str]:
     return sorted(names, key=dataset_order)
 
 
-def _per_dataset(entries: dict[str, Any], key: str, datasets: list[str]) -> dict[str, Any]:
-    return {d: (entries.get(d) or {}).get(key) for d in datasets}
-
-
 def _primary_gap(row: dict[str, Any]) -> Any:
     return (row.get("worse_by") or {}).get(row.get("primary")) if isinstance(row, dict) else None
 
@@ -531,6 +532,19 @@ def _route_event(event: dict[str, Any]) -> tuple[str | None, int, str]:
     return None, 0, ""
 
 
+def route_directories(run: Path) -> list[Path]:
+    """Exclude metadata on case-insensitive filesystems and sibling repair workspaces."""
+    routes = []
+    for p in (run / "step2").glob("*"):
+        if not re.fullmatch(r"[A-Z][A-Za-z0-9_-]*", p.name) or not p.is_dir():
+            continue
+        repair = re.fullmatch(r"(.+)-repair[0-9]+", p.name)
+        if repair and p.with_name(repair[1]).is_dir() and not any(p.glob("i*/record.json")):
+            continue
+        routes.append(p)
+    return sorted(routes)
+
+
 def routes(run_dir: Path, events: list[dict[str, Any]]) -> list[dict[str, Any]]:
     saved = _json(run_dir / "step2/routes_final.json", []) or _json(run_dir / "step2/families.json", []) or []
     final = {r["id"]: r for r in saved if isinstance(r, dict)}
@@ -547,9 +561,7 @@ def routes(run_dir: Path, events: list[dict[str, Any]]) -> list[dict[str, Any]]:
             if in_progress.get(route_id) == k:
                 in_progress.pop(route_id)
     found = []
-    step2 = run_dir / "step2"
-    # Route directories are proposal ids (P31, U00); step2/plots holds the baseline images, not a route.
-    for directory in sorted(p for p in step2.glob("[A-Z]*") if p.is_dir()) if step2.exists() else []:
+    for directory in route_directories(run_dir):
         records = []
         for item in directory.glob("i*/record.json"):
             record = _iteration_record(item)

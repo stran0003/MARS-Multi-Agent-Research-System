@@ -76,6 +76,19 @@ def run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, object]:
     return run_dir, api
 
 
+def test_only_proposal_directories_are_routes(run: tuple[Path, object]) -> None:
+    from mars_app import artifacts
+
+    run_dir, api = run
+    (run_dir / "step2/rounds").mkdir()
+    # A repair is stored next to its parent, but has no iteration record of its own.
+    _write(run_dir / "step2/U00-repair1/i1/implementation.json", {"ok": True})
+    (run_dir / "step2/P03-repair1").mkdir()
+    expected = ["P03-repair1", "U00"]
+    assert [r["route"] for r in api.route_summaries(run_dir.name)] == expected
+    assert [r["id"] for r in artifacts.routes(run_dir, [])] == expected
+
+
 def test_export_chooses_full_verification_over_a_better_screen(run: tuple[Path, object]) -> None:
     from mars_app.export.context import gather
     run_dir, api = run

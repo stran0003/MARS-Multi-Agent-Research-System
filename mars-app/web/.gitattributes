@@ -1,0 +1,3 @@
+# Vite can leave a stray carriage return when removing a CRLF module script tag.
+/index.html text eol=lf
+/dist/** text=auto eol=lf

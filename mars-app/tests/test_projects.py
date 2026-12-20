@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-
+from link_helpers import link_path
 from mars_app import library, projects
 from mars_app.launcher import validate_contract
 from mars_app.projects import ProjectStore, saved_events
@@ -127,7 +127,7 @@ def test_reference_archive_refuses_external_directory_links(tmp_path: Path):
     core.mkdir()
     root = tmp_path / "project"
     root.mkdir()
-    (root / "context").symlink_to(core)
+    link_path(root / "context", core)
     source = tmp_path / "reference.md"
     source.write_text("read only")
     store = ProjectStore(tmp_path / "app", core)
@@ -146,10 +146,11 @@ def test_library_only_indexes_real_public_artifacts(tmp_path: Path, runtime: str
     (iteration / "record.json").write_text(json.dumps({"iteration": 1, "commit": "abc", "diff_files": ["model.py"]}))
     (iteration / runtime).mkdir()
     (iteration / runtime / "private.json").write_text("{}")
-    outside = tmp_path / "outside.json"
+    outside = tmp_path / "outside/external.json"
+    outside.parent.mkdir()
     outside.write_text("{}")
-    (run / "external.json").symlink_to(outside)
-    (runs / "external-run").symlink_to(run)
+    link_path(run / "external.json", outside)
+    link_path(runs / "external-run", run)
     items = library.index(runs, tmp_path / "reports")
     assert any(row["kind"] == "code" and row["virtual"] for row in items)
     assert not any(Path(row["path"]).name in {"private.json", "external.json"} for row in items)

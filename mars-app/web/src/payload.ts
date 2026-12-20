@@ -66,6 +66,10 @@ export function normalizePayload(path: string, value: unknown, method = 'GET'): 
   else if (/\/diff$/.test(p)) schema = { files: [{ path: '', patch: '' }] };
   else if (/\/coding$/.test(p)) schema = { tools: {}, permissions: {}, files_touched: [], turns: [] };
   else if (/\/evolution$/.test(p)) return normalizeEvolution(value);
+  else if (/\/traceability$/.test(p)) schema = {
+    proposals: [{ original_changes: [], draft_citations: [], changes: [], citations: [] }], papers: [], materials: [],
+    candidates: [{ commit: '', attempts: [{ commit: '', mismatches: [{ measured: [] }] }] }], scores: [], warnings: [],
+  };
   else if (/\/story$/.test(p)) schema = story;
   else if (/\/(approval|proposals\/[^/]+)$/.test(p)) schema = { candidates: [{ precheck: [], judge_scores: [], evidence: [], critiques: { verdicts: [] } }], default_selection: [] };
   else if (p === '/api/projects') schema = { projects: [project], default_parent: '' };

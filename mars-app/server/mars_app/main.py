@@ -38,6 +38,7 @@ from mars_app import (
     sysview,
 )
 from mars_app.launcher import Launcher
+from mars_app.replay import build_traceability
 from mars_app.settings import APP_ROOT, Settings
 from mars_app import presentation, onboarding_routes
 
@@ -584,6 +585,11 @@ def training_loss(run_id: str):
     run_dir = _run_dir(run_id)
     jobs = _api().active_jobs(run_id, include_curves=True, remote_progress=True)
     return artifacts.training_curves(run_dir, jobs, _api().experiment_data)
+
+
+@app.get("/api/runs/{run_id}/traceability")
+def run_traceability(run_id: str) -> dict[str, Any]:
+    return build_traceability(_run_dir(run_id))
 
 
 @app.get("/api/runs/{run_id}/evolution")

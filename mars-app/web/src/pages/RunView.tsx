@@ -21,6 +21,7 @@ import { ContextManifest } from '../components/ContextManifest';
 import { useConfirm } from '../components/Confirm';
 import { RunFlow } from '../components/RsiFlow';
 import EvolutionStory from '../components/EvolutionStory';
+import { TraceabilityPanel } from '../components/TraceabilityPanel';
 import { FollowupExperiments } from '../components/FollowupExperiments';
 import { ApprovalWorkbench } from './ApprovalWorkbench';
 import { readLocal, useProjects, visitKey, writeLocal, type Visit } from '../projects';
@@ -165,7 +166,7 @@ export function RunView({ id, sidebarWidth = 248 }: { id: string; sidebarWidth?:
               </section>)}
           </div>
       )}
-      {tab === 'replay' && <ReplayTab runId={id} focus={focus} onFocus={setFocus} onStep1={setStep1Shown} />}
+      {tab === 'replay' && <ReplayTab key={id} runId={id} focus={focus} onFocus={setFocus} onStep1={setStep1Shown} step1Shown={step1Shown} />}
       {tab === 'followups' && <FollowupExperiments experiments={run.followups ?? []} onSelect={(route, iteration) => {
         setFocus({ route, iteration }); setStage('verify'); setTab('progress');
       }} />}
@@ -526,25 +527,32 @@ function RecordView({ runId, route, it, metrics }: { runId: string; route: strin
   );
 }
 
-/** Notes for a route's next decision (R6); each shows whether that decision adopted it. Not a chat. */
-function ReplayTab({ runId, focus, onFocus, onStep1 }: { runId: string; focus: Focus | null; onFocus: (f: Focus) => void; onStep1: (on: boolean) => void }) {
+function ReplayTab({ runId, focus, onFocus, onStep1, step1Shown }: {
+  runId: string; focus: Focus | null; onFocus: (f: Focus) => void; onStep1: (on: boolean) => void; step1Shown: boolean;
+}) {
   const t = useT();
   // anchored on the round chosen in the workbench; picking another route here moves the right-hand viewer too
   const [anchor, setAnchor] = useState<Focus | null>(focus);
   const route = anchor?.route ?? null, iteration = anchor?.iteration ?? null;
   const { data, error } = useFetch(() => api.evolution(runId, route, iteration), [runId, route, iteration]);
+  const trace = useFetch(() => api.traceability(runId), [runId]);
   useEffect(() => {
     if (focus && data && (data.route !== focus.route || !data.rounds.some((r) => r.iteration === focus.iteration))) setAnchor(focus);
   }, [focus?.route, focus?.iteration, data]);
-  if (error) return <ErrorNote error={error} />;
-  if (!data) return <p className="muted">{t('正在读取…')}</p>;
+  const research = data && (step1Shown || !data.rounds.length) ? data.step1 : null;
+  const active = focus ?? (data?.route && data.iteration != null ? { route: data.route, iteration: data.iteration } : null);
   return <div className="stack">
-    {data.routes.length > 1 && <div className="seg" role="group" aria-label={t('路线')} style={{ alignSelf: 'flex-start' }}>
-      {data.routes.map((r) => <button key={r.route} type="button" className={r.route === data.route ? 'on' : ''}
-        onClick={() => { if (r.iterations.length) { const next = { route: r.route, iteration: r.iterations[r.iterations.length - 1] }; setAnchor(next); onFocus(next); } }}>{r.route}</button>)}
-    </div>}
-    <EvolutionStory data={data} t={t} onStep1={onStep1} focus={focus?.route === data.route ? focus.iteration : null}
-      onRound={(k) => { if (data.route && (focus?.route !== data.route || focus.iteration !== k)) onFocus({ route: data.route, iteration: k }); }} />
+    {error ? <ErrorNote error={error} /> : !data ? <p className="muted">{t('正在读取…')}</p> : <>
+      {data.routes.length > 1 && <div className="seg" role="group" aria-label={t('路线')} style={{ alignSelf: 'flex-start' }}>
+        {data.routes.map((r) => <button key={r.route} type="button" className={r.route === data.route ? 'on' : ''}
+          onClick={() => { if (r.iterations.length) { const next = { route: r.route, iteration: r.iterations[r.iterations.length - 1] }; setAnchor(next); onFocus(next); } }}>{r.route}</button>)}
+      </div>}
+      <EvolutionStory data={data} t={t} onStep1={onStep1} focus={focus?.route === data.route ? focus.iteration : null}
+        onRound={(k) => { if (data.route && (focus?.route !== data.route || focus.iteration !== k)) onFocus({ route: data.route, iteration: k }); }} />
+    </>}
+    <ErrorBoundary resetKey={runId}>
+      <TraceabilityPanel key={research?.round ?? 'candidate'} {...trace} focus={active} research={research} />
+    </ErrorBoundary>
   </div>;
 }
 

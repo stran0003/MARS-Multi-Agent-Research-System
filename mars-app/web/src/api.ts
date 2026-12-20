@@ -786,6 +786,8 @@ export const api = {
     request<CodingSummary>(`/api/runs/${encodeURIComponent(id)}/routes/${encodeURIComponent(route)}/iterations/${k}/coding`),
   runPlotUrl: (id: string, route: string, name: string, k?: number) =>
     projectUrl(`/api/runs/${encodeURIComponent(id)}/plots/${encodeURIComponent(route)}/${encodeURIComponent(name)}${k === undefined ? '' : `?iteration=${k}`}`),
+  traceability: (id: string) =>
+    request<import('./components/TraceabilityPanel').Traceability>(`/api/runs/${encodeURIComponent(id)}/traceability`),
   evolution: (id: string, route: string | null, iteration: number | null = null) =>
     request<import('./components/EvolutionStory').EvolutionData>(`/api/runs/${encodeURIComponent(id)}/evolution${route ? `?route=${encodeURIComponent(route)}${iteration ? `&iteration=${iteration}` : ''}` : ''}`),
   step1Story: (id: string, round: string) =>

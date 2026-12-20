@@ -37,6 +37,8 @@ export interface RunSummary {
   ref: Ref;
   title: string;
   state: string;
+  pause_reason?: string | null;
+  error_detail?: string | null;
   rounds: string[];
   metric: string;
   direction: string;

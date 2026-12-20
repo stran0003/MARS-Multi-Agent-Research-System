@@ -7,11 +7,23 @@ import queue
 import secrets
 import threading
 import time
+from collections import OrderedDict
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Self
 
 from mars.llm import LLM, ModelReplyError, ModelStopped, safe_error, token_usage
+
+_REASONING_LIMIT = 512
+
+
+def _tool_call_ids(message: dict[str, Any]) -> tuple[str, ...]:
+    calls = message.get("tool_calls")
+    if not isinstance(calls, list):
+        return ()
+    ids = (call.get("id") for call in calls if isinstance(call, dict))
+    return tuple(sorted(key for key in ids if isinstance(key, str) and key))
 
 
 class LocalGateway:
@@ -28,10 +40,47 @@ class LocalGateway:
         self.usage_records: list[dict[str, int | None]] = []
         self.errors: list[dict[str, Any]] = []
         self.context_request: dict[str, Any] = {}
+        self._reasoning_lock = threading.Lock()
+        self._reasoning: OrderedDict[tuple[str, ...], str] = OrderedDict()
+        self._reasoning_by_id: OrderedDict[str, tuple[str, ...]] = OrderedDict()
         local = getattr(llm, '_local', None)
         self.interactive_deadline = (
             getattr(local, 'recovery_deadline', None) if getattr(local, 'interactive', False) else None
         )
+
+    def _remember_reasoning(self, message: dict[str, Any]) -> None:
+        reasoning = message.get("reasoning_content") or message.get("reasoning")
+        if not reasoning or not (ids := _tool_call_ids(message)):
+            return
+        with self._reasoning_lock:
+            self._reasoning[ids] = reasoning
+            if len(self._reasoning) > _REASONING_LIMIT:
+                expired, _ = self._reasoning.popitem(last=False)
+                for key in expired:
+                    if self._reasoning_by_id.get(key) == expired:
+                        del self._reasoning_by_id[key]
+            for key in ids:
+                self._reasoning_by_id[key] = ids
+                if len(self._reasoning_by_id) > _REASONING_LIMIT:
+                    self._reasoning_by_id.popitem(last=False)
+
+    def _restore_reasoning(self, messages: list[dict[str, Any]]) -> None:
+        """Coding clients may strip reasoning and split a parallel tool turn during replay."""
+        for index, message in enumerate(messages):
+            if message.get("role") != "assistant" or message.get("reasoning_content"):
+                continue
+            ids = _tool_call_ids(message)
+            if not ids:
+                continue
+            with self._reasoning_lock:
+                reasoning = self._reasoning.get(ids)
+                if not reasoning:
+                    for key in ids:
+                        if group := self._reasoning_by_id.get(key):
+                            reasoning = self._reasoning[group]
+                            break
+            if reasoning:
+                messages[index] = {**message, "reasoning_content": reasoning}
 
     @property
     def endpoint(self) -> str:
@@ -98,7 +147,7 @@ class LocalGateway:
                     ):
                         raise ValueError("messages must be a nonempty list of role messages")
                     if not isinstance(streaming, bool):
-                        raise ValueError("stream must be a boolean")
+                        raise TypeError("stream must be a boolean")
                     if gateway.operator_updates:
                         updates = gateway.operator_updates()
                         if updates:
@@ -107,7 +156,10 @@ class LocalGateway:
                             first_action = next(
                                 (i for i, msg in enumerate(messages) if msg.get('role') == 'assistant'), len(messages)
                             )
-                            messages.insert(first_action, {'role': 'user', 'content': '研究员在本轮编码中补充：\n' + '\n'.join(updates)})
+                            messages.insert(
+                                first_action,
+                                {'role': 'user', 'content': '研究员在本轮编码中补充：\n' + '\n'.join(updates)},
+                            )
                     body.pop("stream_options", None)
                 except (ValueError, KeyError, TypeError) as error:
                     self.reply(400, {"error": {"message": str(error)}})
@@ -115,6 +167,7 @@ class LocalGateway:
                 if model != gateway.model:
                     self.reply(404, {"error": {"message": "unknown model"}})
                     return
+                gateway._restore_reasoning(messages)
                 results: queue.Queue[Any] = queue.Queue()
                 cancelled = threading.Event()
 
@@ -169,12 +222,17 @@ class LocalGateway:
                                 raise
                             gateway.usage_records.append(token_usage(error.response.get('usage')))
                             result = gateway.llm.chat(
-                                gateway.role, retry_messages, tag=gateway.tag + ':repair', cancel_event=cancelled,
+                                gateway.role,
+                                retry_messages,
+                                tag=gateway.tag + ':repair',
+                                cancel_event=cancelled,
                                 **{**body, 'max_tokens': limit},
                             )
+                        if choices := result.get("choices"):
+                            gateway._remember_reasoning(choices[0].get("message") or {})
                         gateway.usage_records.append(token_usage(result.get('usage')))
                         results.put(result)
-                    except Exception as error:
+                    except Exception as error:  # noqa: BLE001 - forward all model failures to the waiting HTTP thread
                         results.put(error)
 
                 threading.Thread(target=call, daemon=True, name="coding-model").start()
@@ -227,7 +285,7 @@ class LocalGateway:
                     self.wfile.flush()
                 except (BrokenPipeError, ConnectionResetError):
                     cancelled.set()
-                except Exception as error:
+                except Exception as error:  # noqa: BLE001 - translate provider errors to sanitized HTTP responses
                     from mars.llm import ModelAccountError, ModelConfigurationError
 
                     cause = error
@@ -275,7 +333,7 @@ class LocalGateway:
         if self.thread:
             self.thread.join(timeout=5)
 
-    def __enter__(self) -> "LocalGateway":
+    def __enter__(self) -> Self:
         self.start()
         return self
 

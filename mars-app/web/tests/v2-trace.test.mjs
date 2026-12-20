@@ -7,7 +7,7 @@ import { harness, nodes, visibleText } from './renderHarness.mjs'
 const { load } = harness()
 const fromTrace = name => load('workbench/views/trace/' + name)
 const {
-  collectTrace, indexCalls, filterTrace, findTarget, tokenTotals, savings, initialFilters, representative,
+  collectTrace, indexCalls, filterTrace, findTarget, tokenTotals, savings, initialFilters, representative, title,
 } = fromTrace('model')
 const en = (_, english) => english
 const zh = chinese => chinese
@@ -85,16 +85,50 @@ test('v2 trace matches only unambiguous proposal titles and gives native family 
   assert.equal(rows[2].proposal, 'C')
 })
 
-test('v2 trace keeps missing token totals unknown and never double counts overlapping material', () => {
+test('v2 trace localizes summary, draft and repair tags, including combined suffixes', () => {
+  const name = (tag, t = zh) => title({call: call('a', {tag})}, t)
+  assert.equal(name('context.summary'), '上下文摘要')
+  assert.equal(name('step1.analyze:repair'), '问题分析（修复）')
+  assert.equal(name('step1.propose.draft'), '提案起草')
+  assert.equal(name('step1.propose.draft:repair'), '提案起草（修复）')
+  assert.equal(name('step1.revise.draft'), '修订提案（草稿）')
+  assert.equal(name('step1.revise.draft:repair', en), 'Revise proposal (draft) (repair)')
+  assert.equal(name('step2.pretrain.repair'), '预检修复')
+  assert.equal(name('unknown'), '模型调用')
+})
+
+test('v2 trace adds recorded token counts and never double counts overlapping material', () => {
   const totals = tokenTotals(indexCalls(trace))
   assert.equal(totals.total, 69)
   assert.equal(totals.cached, 0)
+  assert.equal(totals.partial, false)
   assert.equal(totals.savings, 18)
   assert.equal(savings({...body, duplicate_materials: [{chars: 4, copies: 3}]}), 8)
   const partial = tokenTotals(indexCalls({...trace, calls: [first, call('gap', {input_tokens: null})]}))
-  assert.equal(partial.input, null)
+  assert.equal(partial.input, 17)
   assert.equal(partial.output, 12)
-  assert.equal(partial.total, null)
+  assert.equal(partial.total, 29)
+  assert.equal(partial.partial, true)
+})
+
+test('failed calls with missing output leave the other tokens visible and all-missing metrics unknown', () => {
+  const failure = call('gap', {status: 'failed', output_tokens: null, cached_tokens: null})
+  const rows = indexCalls({...trace, calls: [first, failure]})
+  const totals = tokenTotals(rows)
+  assert.equal(totals.input, 34)
+  assert.equal(totals.output, 6)
+  assert.equal(totals.total, 40)
+  assert.equal(totals.cached, 0)
+  const { Overview } = fromTrace('Overview')
+  const html = renderToStaticMarkup(createElement(Overview, {t: zh, rows, failures: 1, toolCount: 0}))
+  assert.match(html, /部分统计/)
+  assert.match(html, /累计 Token<strong>40<\/strong>/)
+  const missing = tokenTotals([{call: {...failure, input_tokens: null}}])
+  assert.equal(missing.total, null)
+  assert.equal(missing.output, null)
+  assert.equal(missing.cached, null)
+  assert.equal(missing.partial, false)
+  assert.equal(tokenTotals([]).total, null)
 })
 
 test('v2 trace renders a bar for each call and bilingual role shares with secondary raw details', () => {

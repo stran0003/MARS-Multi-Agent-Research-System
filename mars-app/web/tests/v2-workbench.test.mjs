@@ -10,6 +10,7 @@ const ids = ['system','literature','proposals','evolution','trace','memory'];
 const h = harness();
 const { navigation } = h.load('workbench/types.ts');
 const { MainNav } = h.load('workbench/MainNav.tsx');
+const { RunNotice } = h.load('workbench/RunNotice.tsx');
 const { decision, citedBy, pendingChoices, excerpt } = h.load('workbench/views/evidence.ts');
 
 test('one navigation with exactly six generic views and no project-specific code', () => {
@@ -35,6 +36,18 @@ test('both languages expose the same keyboard buttons and mark just the current 
     assert.equal(html.match(/aria-current="page"/g).length,1);
     assert.match(html,lang === t ? /调用轨迹/ : /Call trace/);
   }
+});
+
+test('the review shortcut disappears only on the proposals page while approval is pending', () => {
+  const visits = [];
+  for (const state of ['awaiting_approval', 'waiting_approval']) {
+    const props = {run: {state, approval: {id: 'a'}}, t, navigate: view => visits.push(view)};
+    assert.equal(RunNotice({...props, view: 'proposals'}), null);
+    const strip = RunNotice({...props, view: 'system'});
+    assert.match(renderToStaticMarkup(strip), /前往确认/);
+    nodes(strip).find(node => node.type === 'button').props.onClick();
+  }
+  assert.deepEqual(visits, ['proposals', 'proposals']);
 });
 
 test('rounds sort numerically, citations require full identities, final screening wins', () => {

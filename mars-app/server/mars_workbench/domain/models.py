@@ -26,6 +26,8 @@ class RunSummary:
     direction: str
     approval: dict | None = None
     job_id: JobId | None = None
+    pause_reason: str | None = None
+    error_detail: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

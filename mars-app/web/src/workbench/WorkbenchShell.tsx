@@ -3,6 +3,7 @@ import { usePrefs } from '../prefs';
 import { projectPath, projectsPath, runPath, useQuery } from './api';
 import { navigation, type Project, type RunSummary, type ViewId, type ViewProps } from './types';
 import { MainNav } from './MainNav';
+import { RunNotice } from './RunNotice';
 import { ViewErrorBoundary } from './ErrorBoundary';
 import { WarningBadge, WarningProvider } from './Warnings';
 import { Drawer, Icon, Notice, stateLabel } from './ui';
@@ -53,7 +54,6 @@ function Workspace() {
   const rid = selected?.ref.run_id ?? '';
   const summary = useQuery<RunSummary>(rid ? runPath(pid, rid) : '', version);
   const run = summary.data ?? selected ?? null;
-  const pending = run?.approval && ['awaiting_approval', 'waiting_approval'].includes(run.state);
   const [status, tone] = stateLabel(run?.state ?? '', t);
   const dark = theme === 'dark';
   const close = () => setTool(undefined);
@@ -171,8 +171,7 @@ function Workspace() {
           else void document.documentElement.requestFullscreen().catch(() => setCompact(true));
         }}><Icon name={full ? 'contract' : 'expand'} /></button>
       </header>
-      {pending && <div className="pending-strip"><span className="wb-ellipsis">{t('研究已暂停，等待你确认下一步', 'Research paused for your review')}</span>
-        <button className="wb-row" onClick={() => navigate('proposals')}>{t('前往确认', 'Review')} <Icon name="arrow" size={16} /></button></div>}
+      <RunNotice run={run} view={view} t={t} navigate={navigate} openModels={() => setTool('models')} />
       <main className="wb-main">
         {error || projects.loading || runs.loading ? <Notice error={error} t={t} retry={() => { projects.refresh(); refresh(); }} />
           : !pid || (!rid && view !== 'memory') ? <section className="panel wb-stack wb-welcome">

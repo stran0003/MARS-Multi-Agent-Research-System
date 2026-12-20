@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
-import sqlite3
-import re
-import uuid
-import hashlib
 import os
+import re
+import sqlite3
 import tempfile
+import uuid
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
@@ -18,9 +18,9 @@ from typing import Any
 from pydantic import BaseModel, field_validator
 
 from mars.knowledge import KnowledgeBase
-from mars.store import Store, records
-from mars.project import digest
 from mars.model_errors import ModelConfigurationError
+from mars.project import digest
+from mars.store import Store, records
 
 FIXED = ("contract", "frontier", "parent_card", "user_note", "gate_feedback")
 KINDS = (
@@ -509,9 +509,13 @@ def collect(
         for c in run.kb.chunks:
             if c["kind"] == "mars_history":
                 continue
-            if project_material_ids is not None and c["id"] not in project_material_ids:
-                if c["id"] not in pinned and Path(c["source"]).name not in pinned:
-                    continue
+            if (
+                project_material_ids is not None
+                and c["id"] not in project_material_ids
+                and c["id"] not in pinned
+                and Path(c["source"]).name not in pinned
+            ):
+                continue
             entries.append(
                 Entry(
                     c["id"],
@@ -544,11 +548,9 @@ def collect(
                             card=card.get("mechanism", ""),
                             index=f"{card['id']} {card.get('title', '')}",
                             source=str(path.relative_to(project_root)),
-                            references=tuple(
-                                [
-                                    *([card['id']] if path == latest_cards else []),
-                                    *([card['literature_ref']] if card.get('literature_ref') else []),
-                                ]
+                            references=(
+                                *([card['id']] if path == latest_cards else []),
+                                *([card['literature_ref']] if card.get('literature_ref') else []),
                             ),
                         )
                     )
@@ -647,41 +649,17 @@ def _compact_tool_history(messages: list[dict], archived: dict[str, str]) -> lis
     return packed
 
 
-def prepare_call(
-    llm, role: str, messages: list[dict], tag: str, params: dict, *, requested_role: str | None = None
-) -> tuple[list[dict], str]:
-    """Final packing happens after schema instructions are attached, on every actual model call."""
-    if llm.project_root is None:
-        return messages, ""
-    run = getattr(llm, "context_run", None)
-    root = run.kernel.scope.root if run else Path(llm.project_root).resolve()
-    directory = run.run_dir if run else root / "runs/director"
-    if tag == 'context.summary':
-        from mars.context_summary import prepare_summary_call
+def _coding_read_budgets(budget: int) -> list[int]:
+    initial = min(32768, budget // 2)
+    return [initial] + [limit for limit in (8192, 2048, 0) if limit < initial]
 
-        return prepare_summary_call(llm, role, messages, params, directory, root)
+
+def _trim_tool_outputs(
+    messages: list[dict], remaining_reads: int, tool_dir: str | Path | None, directory: Path, root: Path
+) -> list[dict]:
     messages = list(messages)
-    request = getattr(llm._local, "context_request", {})
-    coding = (requested_role or role) == "coder"
-    tool_dir = request.get("tool_output_dir") if coding else None
-    if tool_dir:
-        tools_used = [
-            (call.get('function') or {}).get('name') for message in messages for call in message.get('tool_calls') or []
-        ]
-        if len(tools_used) >= 6 and all(name in ('Read', 'Grep', 'Glob', 'Bash') for name in tools_used[-6:]):
-            first_action = next(i for i, message in enumerate(messages) if message.get('tool_calls'))
-            messages.insert(
-                first_action,
-                {
-                    'role': 'user',
-                    'content': 'MARS 编码进度提醒：已有多次工具调用。已定位就直接编辑；改动已完成就交回 MARS 检查和仿真。'
-                    '如果仍无法落笔，请指出具体缺少哪个文件、符号或条件。',
-                },
-            )
     read_sources = _read_sources(messages) if tool_dir else {}
     archived = {}
-    # Keep recent file reads available for the edit that follows them.
-    remaining_reads = min(8192, llm.context_budget(role) // 8) if coding else 0
     for index in range(len(messages) - 2, -1, -1):
         message = messages[index]
         if message.get("role") == "tool" and message.get("content"):
@@ -718,8 +696,55 @@ def prepare_call(
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(raw, encoding="utf-8")
             messages[index] = {**message, "content": notice}
-    if archived:
-        messages = _compact_tool_history(messages, archived)
+    return _compact_tool_history(messages, archived) if archived else messages
+
+
+def _call_reserve(messages: list[dict], params: dict) -> int:
+    return (
+        sum(
+            (4096 * len(m['content']) if isinstance(m.get('content'), list) else call_tokens(dump(m))) + 16
+            for m in messages
+        )
+        + call_tokens(dump(params))
+        + 32
+    )
+
+
+def prepare_call(
+    llm, role: str, messages: list[dict], tag: str, params: dict, *, requested_role: str | None = None
+) -> tuple[list[dict], str]:
+    """Final packing happens after schema instructions are attached, on every actual model call."""
+    if llm.project_root is None:
+        return messages, ""
+    run = getattr(llm, "context_run", None)
+    root = run.kernel.scope.root if run else Path(llm.project_root).resolve()
+    directory = run.run_dir if run else root / "runs/director"
+    if tag == 'context.summary':
+        from mars.context_summary import prepare_summary_call
+
+        return prepare_summary_call(llm, role, messages, params, directory, root)
+    request = getattr(llm._local, "context_request", {})
+    coding = (requested_role or role) == "coder"
+    tool_dir = request.get("tool_output_dir") if coding else None
+    if tool_dir:
+        tools_used = [
+            (call.get('function') or {}).get('name') for message in messages for call in message.get('tool_calls') or []
+        ]
+        if len(tools_used) >= 6 and all(name in ('Read', 'Grep', 'Glob', 'Bash') for name in tools_used[-6:]):
+            first_action = next(i for i, message in enumerate(messages) if message.get('tool_calls'))
+            messages = list(messages)
+            messages.insert(
+                first_action,
+                {
+                    'role': 'user',
+                    'content': 'MARS 编码进度提醒：已有多次工具调用。已定位就直接编辑；改动已完成就交回 MARS 检查和仿真。'
+                    '如果仍无法落笔，请指出具体缺少哪个文件、符号或条件。',
+                },
+            )
+    budget = llm.context_budget(role)
+    read_budgets = _coding_read_budgets(budget) if coding else [0]
+    original_messages = messages
+    messages = _trim_tool_outputs(original_messages, read_budgets[0], tool_dir, directory, root)
     query = request.get("query") or " ".join(str(m.get("content", "")) for m in messages)
     family, parent = request.get("family", ""), request.get("parent", "")
     if not parent and run and family:
@@ -754,6 +779,7 @@ def prepare_call(
     if not tag.startswith('director.') and not request.get('fixed_only'):
         from mars_memory.assembly import stage_for
         from mars_memory.integration import stage_material
+
         from mars.strategy import policy
 
         stage = stage_for(tag, requested_role or role)
@@ -829,32 +855,22 @@ def prepare_call(
         ]
     original_entries = entries
     entries = [*entries, *library_entries]
-    budget = llm.context_budget(role)
 
     def message_tokens(text):
         return call_tokens(dump({'role': 'user', 'content': text})) + 16
 
-    reserve = (
-        sum(
-            (4096 * len(m['content']) if isinstance(m.get('content'), list) else call_tokens(dump(m))) + 16
-            for m in messages
-        )
-        + call_tokens(dump(params))
-        + 32
-    )
+    reserve = _call_reserve(messages, params)
     minimum = sum(message_tokens(e.render(e.full)) for e in entries if e.tier == 'must')
+    for remaining_reads in read_budgets[1:]:
+        if reserve + minimum <= budget:
+            break
+        messages = _trim_tool_outputs(original_messages, remaining_reads, tool_dir, directory, root)
+        reserve = _call_reserve(messages, params)
     if run is not None and not coding and reserve + minimum > budget:
         messages, panels = _sections(messages, directory, root)
         entries.extend(panels)
         original_entries.extend(panels)
-        reserve = (
-            sum(
-                (4096 * len(m['content']) if isinstance(m.get('content'), list) else call_tokens(dump(m))) + 16
-                for m in messages
-            )
-            + call_tokens(dump(params))
-            + 32
-        )
+        reserve = _call_reserve(messages, params)
     if not coding and llm.profile(role).get('supports_images'):
         from mars.materials import image_messages
 
@@ -1054,9 +1070,9 @@ def structured(
             )
             llm._local.context_request = {**request, "query": outline.plan}
             messages = [*messages, {"role": "user", "content": "展开草稿：\n" + outline.plan}]
-        from mars.strategy import policy
         from mars.program_gate import seen
         from mars.proposal_audit import record as audit_proposal
+        from mars.strategy import policy
 
         reference_repairs = policy(run)['reference_repairs'] if policy(run)['program_gate'] else 0
         for correction in range(max(diagnostics.REPAIRS, reference_repairs) + 1):

@@ -81,6 +81,29 @@ test('only active warnings appear in the badge and copy as original lines', asyn
   act(() => app.unmount());
 });
 
+test('a paused run explains the failure and links to model settings or the trace', () => {
+  const { RunNotice } = harness({realReact: true}).load('workbench/RunNotice.tsx');
+  const visits = [];
+  const notice = run => el(RunNotice, {view: 'proposals', run, t, openModels: () => visits.push('models'),
+    navigate: view => visits.push(view)});
+  const model = {state: 'interrupted', pause_reason: 'model_configuration_error', error_detail: 'HTTP 400 · reasoning_content missing'};
+  const app = create(notice(model));
+  const alert = text(app.root.findByProps({role: 'alert'}));
+  assert.match(alert, /模型配置错误/);
+  assert.ok(alert.includes(model.error_detail));
+  assert.match(alert, /接口地址和密钥/);
+  button(app, '模型连接').props.onClick();
+  app.update(notice({state: 'paused', pause_reason: '上游不可用', error_detail: 'HTTP 503'}));
+  assert.match(text(app.root.findByProps({role: 'alert'})), /上游不可用.*HTTP 503/);
+  button(app, '查看调用轨迹').props.onClick();
+  assert.deepEqual(visits, ['models', 'trace']);
+  for (const run of [{state: 'paused'}, {...model, state: 'running'}, null]) {
+    app.update(notice(run));
+    assert.equal(app.toJSON(), null);
+  }
+  app.unmount();
+});
+
 test('API errors append a request ID only when the backend provides one', async () => {
   const detail = '项目暂时不可访问';
   for (const request_id of ['a1b2c3d4', undefined]) {

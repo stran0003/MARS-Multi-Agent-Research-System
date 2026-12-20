@@ -393,6 +393,8 @@ export function CommandBar({ page, objectId, run, runs, embedded }: { embedded?:
   };
   const past = history.filter((record) => !(draft && record.command.context?.minutes_preview) && record.id !== result?.job_id && record.id !== pending?.task?.id && !(discussion && record.result?.args?.discussion_id === discussion.id)).slice(0, 30).reverse();
   const talking = discussing && discussion?.status !== 'confirmed';
+  const hint = talking ? '和主控讨论这次研究' : draft ? '从研究目标、想法或方案开始' : '问进展、下指令，或说说想做的研究';
+  const placeholder = embedded ? t({ zh: hint, en: talking ? 'Discuss this study' : 'Ask a question or give a command' }) : t(hint);
   useEffect(() => {
     const output = stream.current;
     const content = output?.firstElementChild;
@@ -508,7 +510,7 @@ export function CommandBar({ page, objectId, run, runs, embedded }: { embedded?:
       </select>
       {!expanded && <button type="button" onClick={() => setPanel('open')}>{t('对话记录')}</button>}
       <button type="button" aria-pressed={datasetOpen} onClick={() => setDatasetOpen(!datasetOpen)}>{t('数据集')}</button>
-      <input ref={input} onFocus={() => setFocused(true)} aria-label={t('输入指令')} placeholder={t(talking ? '和主控讨论这次研究' : draft ? '从研究目标、想法或方案开始' : '问进展、下指令，或说说想做的研究')} value={text} onChange={(e) => setText(e.target.value)} disabled={busy} readOnly={current?.demo} />
+      <input ref={input} onFocus={() => setFocused(true)} aria-label={t('输入指令')} placeholder={placeholder} value={text} onChange={(e) => setText(e.target.value)} disabled={busy} readOnly={current?.demo} />
       <button type="submit" className="primary" disabled={busy || loadingTarget || !text.trim() || current?.demo}>{t(busy ? '正在生成…' : '发送')}</button>
     </form>
   </section>;

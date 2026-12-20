@@ -5,14 +5,13 @@ from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
 import pytest
-from pydantic import BaseModel
-
 from mars import api
-from mars.context import Entry, Outline, assemble, collect, prepare_call, structured, tokens
+from mars.context import ContextBudgetExceeded, Entry, Outline, assemble, collect, prepare_call, structured, tokens
 from mars.knowledge import KnowledgeBase
 from mars.run import Run
 from mars.store import Store
 from model_upstream import Upstream
+from pydantic import BaseModel
 
 
 @pytest.fixture
@@ -227,6 +226,61 @@ def test_coder_has_no_research_history_and_old_tool_output_is_a_pointer(memory_r
     assert "RAW_OLD_TOOL_OUTPUT" in (run.kernel.scope.root / pointer).read_text()
     manifest = json.loads((run.kernel.scope.root / manifest_path).read_text())
     assert {entry['id'] for entry in manifest['entries']} == {'current_call', 'memory:index'}
+
+
+@pytest.fixture
+def coding_llm(tmp_path):
+    request = {'tool_output_dir': str(tmp_path / 'tool-output'), 'fixed_only': True, 'skill_entries': []}
+    return SimpleNamespace(
+        project_root=tmp_path, _local=SimpleNamespace(context_request=request), context_budget=lambda role: 78643
+    )
+
+
+def read_exchange(file, content):
+    call = {'id': file, 'type': 'function', 'function': {'name': 'Read', 'arguments': json.dumps({'file_path': file})}}
+    return [{'role': 'assistant', 'tool_calls': [call]}, {'role': 'tool', 'tool_call_id': file, 'content': content}]
+
+
+def test_coder_keeps_multiple_recent_sources_in_128k_context(coding_llm):
+    messages = []
+    source = ''.join(f'{line}\tvalue = calculate(inputs)\n' for line in range(1, 301))
+    for file in ('model.py', 'check.py', 'hw_profiler.py'):
+        messages.extend(read_exchange(file, source))
+    messages.append({'role': 'user', 'content': 'edit the model'})
+    packed, _ = prepare_call(coding_llm, 'coder', messages, 'coder.gateway', {})
+    assert packed == messages
+    assert [m['content'] for m in packed if m['role'] == 'tool'] == [source] * 3
+
+
+@pytest.mark.parametrize('prompt_size, retained', [(76300, ['check.py']), (78000, [])])
+def test_coder_reduces_read_budget_before_rejecting_large_call(coding_llm, prompt_size, retained):
+    messages = [
+        *read_exchange('model.py', '1\t' + 'a' * 12000),
+        *read_exchange('check.py', '1\t' + 'b' * 2400),
+        {'role': 'user', 'content': 'x' * prompt_size},
+    ]
+    packed, _ = prepare_call(coding_llm, 'coder', messages, 'coder.gateway', {})
+    assert [m['tool_call_id'] for m in packed if m['role'] == 'tool'] == retained
+    assert packed[-1] == messages[-1]
+    assert 'model.py' in packed[0]['content']
+    assert messages[1]['content'] == '1\t' + 'a' * 12000
+
+
+def test_coder_makes_room_for_required_skills_before_keeping_old_reads(coding_llm):
+    skill = Entry('rules', 'skill', 's' * 78000, required=True)
+    coding_llm._local.context_request['skill_entries'] = [skill]
+    messages = [*read_exchange('model.py', '1\t' + 'a' * 2400), {'role': 'user', 'content': 'edit'}]
+    packed, _ = prepare_call(coding_llm, 'coder', messages, 'coder.gateway', {})
+    assert skill.full in packed[0]['content']
+    assert 'model.py' in packed[1]['content']
+    assert packed[2:] == messages[-1:]
+
+
+def test_coder_reports_only_unavoidable_overflow_after_evicting_reads(coding_llm):
+    messages = [*read_exchange('model.py', '1\t' + 'a' * 12000), {'role': 'user', 'content': 'x' * 79000}]
+    with pytest.raises(ContextBudgetExceeded) as error:
+        prepare_call(coding_llm, 'coder', messages, 'coder.gateway', {})
+    assert 79000 < error.value.required_tokens < 79500
 
 
 def test_coder_can_read_archived_output_from_its_runtime(memory_run, tmp_path):

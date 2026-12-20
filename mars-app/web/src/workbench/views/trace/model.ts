@@ -130,13 +130,22 @@ export function savings(context: Call['context']) {
 }
 
 export function tokenTotals(rows: Row[]) {
-  const sum = (key: 'input_tokens' | 'output_tokens' | 'cached_tokens') =>
-    rows.length && rows.every(({call}) => Number.isSafeInteger(call[key]))
-      ? rows.reduce((value, {call}) => value + call[key]!, 0) : null
-  const input = sum('input_tokens'), output = sum('output_tokens')
+  const sum = (key: 'input_tokens' | 'output_tokens' | 'cached_tokens') => {
+    let count = 0, value = 0
+    for (const {call} of rows) {
+      const tokens = call[key]
+      if (tokens == null || !Number.isSafeInteger(tokens)) continue
+      value += tokens
+      count++
+    }
+    return {value: count ? value : null, count}
+  }
+  const input = sum('input_tokens'), output = sum('output_tokens'), cached = sum('cached_tokens')
+  const recorded = input.count + output.count
   return {
-    input, output, cached: sum('cached_tokens'),
-    total: input == null || output == null ? null : input + output,
+    input: input.value, output: output.value, cached: cached.value,
+    total: recorded ? (input.value ?? 0) + (output.value ?? 0) : null,
+    partial: (recorded > 0 && recorded < 2 * rows.length) || (cached.count > 0 && cached.count < rows.length),
     savings: rows.reduce((sum, row) => sum + savings(row.call.context), 0),
   }
 }
@@ -159,12 +168,19 @@ export function format(value?: number | null) {
 }
 
 const stages = new Map<string, [string, string]>([
+  ['context.summary', ['上下文摘要', 'Context summary']],
   ['step1.analyze', ['问题分析', 'Problem analysis']],
+  ['step1.research.local', ['本地资料调研', 'Local research']],
+  ['step1.screen', ['文献筛选', 'Literature screening']],
+  ['step1.card', ['文献卡片', 'Literature card']],
   ['step1.propose', ['起草提案', 'Draft proposal']],
+  ['step1.propose.draft', ['提案起草', 'Proposal draft']],
+  ['step1.refine', ['细化提案', 'Refine proposal']],
   ['step1.critique.reviewer', ['评审质询', 'Review']],
   ['step1.critique.peer', ['同行质询', 'Peer review']],
   ['step1.revise', ['修订提案', 'Revise proposal']],
   ['step1.revise.replace', ['替换提案', 'Replace proposal']],
+  ['step1.memory.revise', ['依据经验修订提案', 'Revise proposal using memory']],
   ['step1.predict', ['结果预测', 'Prediction']],
   ['step1.judge.strong', ['综合评审', 'Proposal review']],
   ['step1.judge.fast', ['快速评审', 'Fast review']],
@@ -178,8 +194,12 @@ const stages = new Map<string, [string, string]>([
 ])
 
 export function title(row: Row, t: Translate) {
-  const label = stages.get(row.call.tag)
-  return label ? t(...label) : t('模型调用', 'Model call')
+  const tag = row.call.tag ?? ''
+  const stage = tag.replace(/:repair$/, '')
+  const draft = stage.endsWith('.draft') && !stages.has(stage)
+  const label = stages.get(draft ? stage.slice(0, -6) : stage)
+  const name = label ? t(...label) : t('模型调用', 'Model call')
+  return name + (draft ? t('（草稿）', ' (draft)') : '') + (stage !== tag ? t('（修复）', ' (repair)') : '')
 }
 
 export function time(call: Call) {

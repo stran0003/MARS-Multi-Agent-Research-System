@@ -59,6 +59,7 @@ export function Overview({rows, toolCount, failures, selected, select, open, t}:
         {t('可去重字符', 'Duplicate chars')}<b>{format(totals.savings)} {!!totals.savings && '↗'}</b>
       </button>
     </div>
+    {totals.partial && <p className="tr-partial">{t('部分统计 · Token 仅累计有记录的数值', 'Partial totals · Only recorded token counts are included')}</p>}
     {selected && call && <div className="tr-charts">
       <section>
         <div className="tr-caption"><h2>{t('上下文窗口', 'Context window')}</h2>

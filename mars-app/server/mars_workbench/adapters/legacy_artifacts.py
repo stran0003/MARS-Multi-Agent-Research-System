@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from ..domain.identity import JobId, RunRef
@@ -10,6 +11,51 @@ from .legacy_artifacts_evolution import evolution
 from .legacy_artifacts_io import Reader, obj, rows, text
 from .legacy_artifacts_research import ResearchRound
 from .trace_normalizer import read_jsonl
+
+_PAUSED = {"paused", "interrupted", "stopped"}
+_CREDENTIAL = re.compile(
+    r"""(?i)(\bbearer\s+|(?:api[_ -]?key|password|access_token|authorization)["']?\s*[:=]\s*["']?(?:bearer\s+)?)"""
+    r"""[^\s"',;}&]+|sk-[\w-]{12,}"""
+)
+
+
+def _diagnostic(value) -> str | None:
+    # Legacy copies can contain raw provider errors. Never return unrelated fields or credentials.
+    if isinstance(value, dict):
+        value = text(value.get("message")) or text(value.get("error")) or text(value.get("detail"))
+    return _CREDENTIAL.sub(r"\1[redacted]", text(value)[:4096]) or None
+
+
+def _run_state(reader: Reader, status: dict) -> tuple[str, str | None, str | None]:
+    state = text(status.get("task_state")) or text(status.get("state"))
+    phase = text(status.get("phase"))
+    # A research phase can still be step1/step2 while the worker is paused.
+    if not state and (status.get("running") or phase not in {"", "starting", "step1", "step2", "implementing"}):
+        state = phase or "running"
+    if not state and (reader.permitted("report.md") or reader.permitted("result.json")):
+        state = "finished"
+    if state and state not in _PAUSED:
+        return state, None, None
+
+    saved = obj(reader.load("state.json"))
+    state = state or text(saved.get("state")) or text(saved.get("status"))
+    if state and state not in _PAUSED:
+        return state, None, None
+    config = obj(reader.load("model_configuration_error.json"))
+    reason = _diagnostic(status.get("stop_reason")) or _diagnostic(saved.get("stop_reason"))
+    detail = _diagnostic(status.get("last_error")) or _diagnostic(saved.get("last_error"))
+    if config or status.get("error_type") == "ModelConfigurationError":
+        reason = "model_configuration_error"
+        detail = (
+            _diagnostic(config.get("error"))
+            or _diagnostic(config.get("reason"))
+            or _diagnostic(config)
+            or _diagnostic(status.get("task_error"))
+            or detail
+        )
+    if state or reason or detail:
+        return state or "interrupted", reason, detail or _diagnostic(status.get("task_error"))
+    return phase, None, None
 
 
 def run_dirs(project_root: Path) -> list[Path]:
@@ -80,13 +126,13 @@ class LegacyArtifacts:
         approval = obj(status.get("pending_node")) or self.pending()
         if not approval and obj(status.get("pending_approval")).get("id"):
             approval = status["pending_approval"]
-        state = text(status.get("task_state")) or text(status.get("state")) or text(status.get("phase"))
         if approval:
             state = "awaiting_approval"
-        elif not state:
-            if self.reader.permitted("report.md") or self.reader.permitted("result.json"):
-                state = "finished"
-            elif self.reader.permitted("step2", directory=True):
+            pause_reason = error_detail = None
+        else:
+            state, pause_reason, error_detail = _run_state(self.reader, status)
+        if not state:
+            if self.reader.permitted("step2", directory=True):
                 state = "step2"
             else:
                 state = "step1" if rounds else "starting"
@@ -105,6 +151,8 @@ class LegacyArtifacts:
             direction,
             approval,
             job,
+            pause_reason,
+            error_detail,
         )
 
     def system(self, status: dict) -> SystemGraphDTO:
@@ -117,6 +165,8 @@ class LegacyArtifacts:
                 "metric": summary.metric,
                 "direction": summary.direction,
                 "job_id": summary.job_id,
+                "pause_reason": summary.pause_reason,
+                "error_detail": summary.error_detail,
             }
         ]
         edges = []

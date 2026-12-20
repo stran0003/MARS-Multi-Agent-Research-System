@@ -1,6 +1,7 @@
 .evidence-list > header, .evidence-list > article { display: grid; align-items: center; grid-template-columns: minmax(0,1fr) minmax(110px,17%) 32px; gap: 14px; padding: 14px 20px; }
 .evidence-list > header { font-size: 13px; color: var(--muted); }
 .evidence-list > header h3 { display: flex; gap: 9px; align-items: center; color: var(--text); }
+.local-source-note { padding: 0 20px 14px; font-size: 13px; color: var(--muted); }
 .evidence-list > article { border-top: 1px solid var(--border); padding-block: 18px; }
 .evidence-list > article:hover { background: var(--bg); }
 .evidence-list > article .wb-row { gap: 6px; }
@@ -33,6 +34,7 @@
 @media(max-width:700px) {
   .evidence-list > header, .evidence-list > article { grid-template-columns: minmax(0,1fr) 28px; padding: 14px; gap: 7px; }
   .evidence-list > header > span { display: none; }
+  .local-source-note { padding-inline: 14px; }
   .evidence-list > article .icon-btn { grid-area: 1 / 2; }
   .evidence-list > article > .wb-row { margin-left: 44px; }
   .source-entry { gap: 10px; }

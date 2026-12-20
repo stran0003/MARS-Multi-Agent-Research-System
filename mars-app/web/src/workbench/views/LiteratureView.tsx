@@ -15,12 +15,24 @@ export default function LiteratureView({pid,rid,t,target,navigate,version}: View
   if (!query.data) return <Notice t={t} {...query} />;
   const rows = query.data.sources;
   const rounds = roundsOf(rows);
-  const sources = rows.filter(row => (!round || row.round_id === round) && (!status || decision(row) === status))
+  const roundSources = round ? rows.filter(row => row.round_id === round) : rows;
+  const sources = roundSources.filter(row => !status || decision(row) === status)
     .sort((a,b) => rounds.indexOf(a.round_id) - rounds.indexOf(b.round_id));
+  const localOnly = sources.length > 0 && roundSources.every(row => row.kind === 'local');
   const detail = rows.find(row => sourceKey(row) === selected);
+  const sourceTitle = (row: Source) => {
+    const title = row.title || t('未命名资料','Untitled source');
+    if (row.kind !== 'local') return title;
+    const label = title === 'module' ? t('模块说明','Module overview') : title;
+    return row.source_name ? row.source_name + ' · ' + label : label;
+  };
   const describe = (row: Source) => {
+    if (row.kind === 'local') {
+      const kind = row.material_kind === 'baseline_code' ? t('基线代码','Baseline code') : t('本地资料','Local source');
+      return roundLabel(row.round_id,t) + ' · ' + kind;
+    }
     const authors = Array.isArray(row.authors) ? row.authors.join(', ') : row.authors;
-    return [roundLabel(row.round_id,t),row.kind === 'local' ? t('本地资料','Local source') : authors || t('文献', 'Publication'),row.year].filter(Boolean).join(' · ');
+    return [roundLabel(row.round_id,t),authors || t('文献', 'Publication'),row.year].filter(Boolean).join(' · ');
   };
   const references = new Map(sources.map(row => [sourceKey(row), citedBy(row, plans.data?.proposals ?? [])]));
   function links(row: Source, detailed = false) {
@@ -46,6 +58,8 @@ export default function LiteratureView({pid,rid,t,target,navigate,version}: View
     </div>
     <section className="panel evidence-list">
       <header><h3>{t('研究证据','Research evidence')} <span className="badge">{sources.length}</span></h3><span>{t('引用提案','Cited by')}</span></header>
+      {localOnly && <p className="local-source-note">{t('本次研究未开启外部文献检索，以下为提案引用的本地项目资料。',
+        'External literature search was not enabled for this run; showing referenced local project materials.')}</p>}
       {plans.error && <p className="amber">{t('提案引用暂不可用','Citations unavailable')}</p>}
       {!sources.length && <p className="empty">{t('暂无符合条件的文献','No matching sources')}</p>}
       {sources.map(row => {
@@ -58,7 +72,7 @@ export default function LiteratureView({pid,rid,t,target,navigate,version}: View
           <button className="source-entry" onClick={() => select(sourceKey(row))}>
             <span className="source-symbol"><Icon name={row.kind === 'local' ? 'file' : 'literature'} size={19} /></span>
             <span className="source-copy">
-              <span className="wb-row"><strong>{row.title || t('未命名资料','Untitled source')}</strong><span className={'badge ' + tone}>{label}</span></span>
+              <span className="wb-row"><strong>{sourceTitle(row)}</strong><span className={'badge ' + tone}>{label}</span></span>
               <small>{describe(row)}</small>
               <span className="evidence-line">{finding}</span>
             </span>
@@ -70,7 +84,8 @@ export default function LiteratureView({pid,rid,t,target,navigate,version}: View
     </section>
     {detail && <Drawer title={t('文献详情','Source details')} close={() => select(undefined)} t={t}>
       <div className="wb-stack">
-        <section><h2>{detail.title}</h2><p className="muted">{describe(detail)}</p>
+        <section><h2>{sourceTitle(detail)}</h2><p className="muted">{describe(detail)}</p>
+          {detail.kind === 'local' && detail.source_name && <p>{t('来源文件','Source file')} · <code>{detail.source_name}</code></p>}
           {detail.url && /^https?:\/\//i.test(detail.url) && <a target="_blank" rel="noreferrer" href={detail.url}>{t('打开来源','Open source')} ↗</a>}
         </section>
         <section><h3>{t('完整摘录','Full excerpt')}</h3>

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from pathlib import Path
 
@@ -11,6 +12,17 @@ from .legacy_artifacts_io import Reader, obj, rows, text
 
 def _source_id(row) -> str:
     return text(row) or text(obj(row).get("source_id")) or text(obj(row).get("id"))
+
+
+def _source_name(value) -> str:
+    # Runs can move across operating systems. Never resolve a recorded path.
+    name = text(value).replace("\\", "/").rsplit("/", 1)[-1].strip()
+    return name if name.strip(". ") and re.fullmatch(r"[\w. ()+-]+", name) else ""
+
+
+def _material_kind(value) -> str:
+    kind = text(value).lower().replace("-", "_")
+    return kind if re.fullmatch(r"[a-z][a-z0-9_]*", kind) else ""
 
 
 def _collection(value, field: str) -> list:
@@ -88,6 +100,8 @@ class ResearchRound:
                     {
                         **identity,
                         "kind": "local",
+                        "source_name": _source_name(material.get("source")),
+                        "material_kind": _material_kind(material.get("kind")),
                         "title": text(material.get("title")),
                         "text": text(material.get("text")),
                         "cards": [],

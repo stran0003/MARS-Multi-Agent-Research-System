@@ -40,9 +40,8 @@
 .stage-node:is(:nth-child(4),:nth-child(5))::after { left: calc(0px - var(--sx) - 5px); transform: rotate(180deg); }
 .stage-node:nth-child(3n)::before { top: calc(100% + 1px); left: 50%; height: var(--sy); width: 1px; }
 .stage-node:nth-child(3n)::after { left: calc(50% - 4px); top: calc(100% + var(--sy) - 6px); transform: rotate(90deg); }
-.panorama .wb-row { justify-content: flex-end; padding: 10px; border-bottom: 1px solid var(--border); }
-.panorama > div:last-child { overflow: auto; max-height: calc(100dvh - 220px); }
-.panorama iframe { display: block; border: 0; aspect-ratio: 2540 / 1300; }
+.panorama { overflow: hidden; }
+.panorama iframe { display: block; border: 0; width: 100%; height: max(560px, calc(100dvh - 152px)); }
 @media(min-width:1600px) {
   .stage-grid { grid-template-columns: repeat(3, minmax(0,326px)); }
 }

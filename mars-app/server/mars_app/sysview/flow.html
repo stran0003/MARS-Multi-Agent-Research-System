@@ -1,13 +1,13 @@
 <!doctype html><html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>MARS 系统视图</title><style>
-:root{--bg:#f5f6f8;--panel:#fff;--line:#dde1e8;--fg:#1a1d23;--mut:#6a7180;--faint:#eef0f4;
+:root{color-scheme:light;--bg:#f5f6f8;--panel:#fff;--line:#dde1e8;--fg:#1a1d23;--mut:#6a7180;--faint:#eef0f4;
 --src:#0e7490;--ins:#1d4ed8;--pipe:#b45309;--s1:#c2410c;--s2:#6d28d9;--tool:#64748b;--ok:#15803d;--bad:#b91c1c;--hl:#fff3c4;
 --m-strong:#4338ca;--m-fast:#0f766e;--m-coder:#be185d;--m-judge:#a16207;--m-prog:#64748b;--m-human:#15803d;
 --a-lead:#4338ca;--a-prop:#c2410c;--a-rev:#be123c;--a-coder:#be185d;--a-dec:#6d28d9;--k-contract:#1d4ed8;--k-mem:#7c3aed;--k-msg:#3b82f6;--k-mat:#b45309;--k-lit:#0e7490;--k-note:#0ea5e9;--k-role:#64748b;--k-schema:#cbd5e1;--k-fix:#60a5fa;--k-code:#0369a1;--k-skill:#92400e;--k-lib:#ca8a04;--c-long:#b45309;--c-short:#7c3aed;--c-run:#1d4ed8;--c-temp:#15803d}
-@media (prefers-color-scheme:dark){:root{--bg:#0e1116;--panel:#151a22;--line:#283040;--fg:#e5e8ee;--mut:#8b95a7;--faint:#1b2130;
+:root[data-theme=dark]{color-scheme:dark;--bg:#0e1116;--panel:#151a22;--line:#283040;--fg:#e5e8ee;--mut:#8b95a7;--faint:#1b2130;
 --src:#22d3ee;--ins:#60a5fa;--pipe:#fbbf24;--s1:#fb923c;--s2:#a78bfa;--tool:#94a3b8;--ok:#4ade80;--bad:#f87171;--hl:#3d3413;
 --m-strong:#818cf8;--m-fast:#2dd4bf;--m-coder:#f472b6;--m-judge:#facc15;--m-prog:#94a3b8;--m-human:#4ade80;
---a-lead:#818cf8;--a-prop:#fb923c;--a-rev:#fb7185;--a-coder:#f472b6;--a-dec:#a78bfa;--k-contract:#60a5fa;--k-mem:#a78bfa;--k-msg:#93c5fd;--k-mat:#fbbf24;--k-lit:#22d3ee;--k-note:#7dd3fc;--k-role:#94a3b8;--k-schema:#475569;--k-fix:#bfdbfe;--k-code:#38bdf8;--k-skill:#d6a36b;--k-lib:#facc15;--c-long:#fbbf24;--c-short:#a78bfa;--c-run:#60a5fa;--c-temp:#4ade80}}
+--a-lead:#818cf8;--a-prop:#fb923c;--a-rev:#fb7185;--a-coder:#f472b6;--a-dec:#a78bfa;--k-contract:#60a5fa;--k-mem:#a78bfa;--k-msg:#93c5fd;--k-mat:#fbbf24;--k-lit:#22d3ee;--k-note:#7dd3fc;--k-role:#94a3b8;--k-schema:#475569;--k-fix:#bfdbfe;--k-code:#38bdf8;--k-skill:#d6a36b;--k-lib:#facc15;--c-long:#fbbf24;--c-short:#a78bfa;--c-run:#60a5fa;--c-temp:#4ade80}
 *{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.55 -apple-system,"PingFang SC","Helvetica Neue",sans-serif}
 header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 20px;background:var(--bg);border-bottom:1px solid var(--line)}
 header h1{font-size:16px;font-weight:600;margin:0 8px 0 0;letter-spacing:.3px}header .sp{flex:1}
@@ -44,10 +44,16 @@ svg text{font-family:-apple-system,"PingFang SC",sans-serif}
 .roster{padding:4px 14px 12px}.roster table{font-size:12.5px}.roster td:first-child{white-space:nowrap;font-weight:600}.roster tr{cursor:pointer}.roster tr:hover td{background:var(--faint)}.tband{font-size:10px;font-weight:600}.pill{font-size:10.5px;font-weight:600}.pulse{animation:pulse 1.1s ease-out infinite}@keyframes pulse{0%{stroke-opacity:.9;stroke-width:2}100%{stroke-opacity:0;stroke-width:14}}
 @media (prefers-reduced-motion:reduce){.edge.on,.pulse,.dot.live{animation:none}}
 @media (max-width:980px){.grid{grid-template-columns:1fr}}
-body.embed header h1,body.embed header label,body.embed header a{display:none}
+body.embed header h1,body.embed header label,body.embed header a,body.framed #lang{display:none}
+body.framed header{gap:8px;padding:8px 12px}
+body.framed .wrap{padding:8px 12px}
+body.framed #stage svg{min-width:0;width:var(--canvas-width,100%)}
+body.framed .legend{gap:6px 16px}
+body.framed .pane{overflow:auto}
 </style></head><body>
 <header><h1>MARS 系统视图</h1>
 <label class="mut">项目 <select id="proj"></select></label><label class="mut">运行 <select id="run"></select></label>
+<select id="zoom" title="画布缩放" hidden><option value="100%">适应窗口</option><option value="150%">150%</option><option value="200%">200%</option><option value="2540px">原始大小</option></select>
 <span class="sp"></span>
 <button id="restart" title="回到第一次调用重新播放">⏮ 从头</button><button id="prev" title="上一个">◀</button><button id="play">▶ 回放</button><button id="next" title="下一个">▶</button>
 <select id="speed" title="回放速度"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select>
@@ -235,6 +241,7 @@ function draw(){const host=$('#stage');host.innerHTML='';SVG=sv('svg',{viewBox:`
   sv('rect',{x:x0+bw,y,width:W-60-bw,height:h,rx:8,fill:c,'fill-opacity':.05,stroke:c,'stroke-opacity':.7,'stroke-dasharray':'5 4','stroke-width':1.2},g);
   sv('rect',{x:x0,y,width:bw,height:h,rx:8,fill:c,'fill-opacity':.92},g);
   const a=txt(x0+bw/2,y+20,'主控 Director Agent','ttl','middle',g);a.style.fill='#fff';const tg=txt(x0+8,y+11,'AGENT','pill','start',g);tg.style.fill='#fff';tg.style.fontSize='8.5px';tg.style.fontWeight='700';tg.style.letterSpacing='1px';
+  if(FRAMED)callBadge('director',g,x0,y,c);
   txt(x0+bw+14,y+19,'研究前：和你讨论，起草目标与纪要。　运行中：在带「控」标记的把关点检查产物，AI 接管时代替你做决定并写下理由','lbl','start',g).setAttribute('fill',css('--fg'));
   sv('path',{d:`M${lft('n:discuss')+14} ${y+h} V${topY('n:discuss')-4}`,fill:'none',stroke:c,'stroke-width':1.6,'marker-end':'url(#ar)'},g);g.onclick=()=>{stopPlay();info('step','director','x:director')};
   PRODS.forEach(([id])=>{const rule=gateRule(id),enabled=gateActors(id);if(!rule||!enabled)return;const o='o:'+id,yy=bot(o)+2,pill=(x,t,on)=>{const cc=css(GCOL[ACTOR[t]]),pg=sv('g',{},SVG);sv('rect',{x,y:yy,width:15,height:12,rx:3,fill:cc,'fill-opacity':on?.92:0,stroke:cc,'stroke-width':1,...(on?{}:{'stroke-dasharray':'2 2'})},pg);
@@ -272,8 +279,16 @@ function box(k,title,sub,col,kind,id,agent,roles){const p=POS[k],c=css(col),gg=s
   roles.forEach((ro,ix)=>{const mc=css('--m-'+ro);const pg=sv('g',{},gg);const pr=sv('rect',{x:x0,y:p.y+48,width:ws[ix],height:16,rx:8,fill:mc,'fill-opacity':.14,stroke:mc,'stroke-opacity':.7,'stroke-width':.8},pg);
    const pt=txt(x0+ws[ix]/2,p.y+60,labs[ix],'pill','middle',pg);pt.setAttribute('fill',mc);PILLS[k].push({role:ro,rect:pr});x0+=ws[ix]+gap});
   cap=[txt(p.x+p.w/2,p.y+74,'','sub','middle',gg)];BARS[k]=sv('g',{},gg)}
+ if(FRAMED&&k.startsWith('n:'))callBadge(id,gg,p.x,p.y,c);
+ if(FRAMED&&k==='p:rank')callBadge('ctxsum',gg,p.x,p.y,c);
  const b=sv('text',{x:p.x+p.w-7,y:p.y+13,'text-anchor':'end',class:'badge',fill:c},gg);
  NODES[k]={g:gg,r,col:c};CAP[k]=cap;BADGE[k]=b;gg.onclick=()=>{stopPlay();info(kind==='mini'?'step':kind,id,k)}}
+// 调用总数独立于回放帧。主控和上下文摘要的调用分别归入主控横栏和排序与摘要。
+function callBadge(id,parent,x,y,c){
+ const group=sv('g',{class:'call-count','data-node':id,display:'none'},parent);
+ sv('circle',{cx:x-7,cy:y,r:15,fill:c,stroke:css('--panel'),'stroke-width':2},group);
+ txt(x-7,y+6,'','badge','middle',group).style.fill=css('--panel')
+}
 function pillOn(k,role){(PILLS[k]||[]).forEach(p=>{const on=p.role===role;p.rect.setAttribute('fill-opacity',on?.45:.14);p.rect.setAttribute('stroke-width',on?1.6:.8)})}
 function light(k,on,strong){const n=NODES[k];if(!n)return;n.r.setAttribute('fill-opacity',on?(strong?.2:.14):.07);n.r.setAttribute('stroke-opacity',on?.95:.45);n.r.setAttribute('stroke-width',on?(strong?2:1.5):1)}
 function frameOn(g,extra){for(const k in FRAMES){const F=FRAMES[k],on=k===g;F.r.setAttribute('fill-opacity',on?.06:0);F.r.setAttribute('stroke-opacity',on?.95:.35);
@@ -283,7 +298,7 @@ function frameOn(g,extra){for(const k in FRAMES){const F=FRAMES[k],on=k===g;F.r.
   F.t.textContent=t}}
 function resetFx(){pipeClear();frameOn(null);for(const k in NODES){light(k,false);BADGE[k].textContent='';pillOn(k,null)}for(const k in BARS)setBar(k,AVGCOMP[k.slice(2)]);for(const k in EDGES)if(k!=='dyn')EDGES[k].classList.remove('on');
  EDGES.dyn.style.display='none';$('#fx').innerHTML='';STAGES.forEach(([id,,s])=>{CAP['p:'+id][0].textContent=s;CAP['p:'+id][1].textContent=id==='rank'&&SUMN?`本次运行模型写摘要 ${SUMN} 次`:''});
- for(const [id] of ALLSTEPS)CAP['n:'+id][0].textContent=STAT[id]||''}
+ resetCaps()}
 function particle(path,col,delay,dur){const c=sv('circle',{r:3.2,fill:col,opacity:0},$('#fx'));const L=path.getTotalLength();const t0=performance.now()+delay;
  return new Promise(res=>{const f=t=>{const u=(t-t0)/dur;if(u<0)return requestAnimationFrame(f);if(u>=1){c.remove();return res()}
   const pt=path.getPointAtLength(L*u);c.setAttribute('cx',pt.x);c.setAttribute('cy',pt.y);c.setAttribute('opacity',1);requestAnimationFrame(f)};requestAnimationFrame(f)})}
@@ -291,9 +306,19 @@ function pulse(k){const p=POS[k];sv('rect',{x:p.x,y:p.y,width:p.w,height:p.h,rx:
 
 // ---------- 数据 ----------
 const API=location.pathname.startsWith('/api/sysview')?'/api/sysview':'/api',EMBED=API!=='/api';   // 嵌在工作台里时走工作台的接口
+const PARAMS=new URLSearchParams(location.search),FRAMED=EMBED&&window.self!==window.top;
+const THEME=EMBED&&PARAMS.get('theme'),SYSTEM_DARK=window.matchMedia('(prefers-color-scheme: dark)');
+const FIXED_THEME=THEME==='dark'||THEME==='light';
+function applyTheme(){document.documentElement.dataset.theme=FIXED_THEME?THEME:(SYSTEM_DARK.matches?'dark':'light')}
+applyTheme();
 if(EMBED)document.body.classList.add('embed');
-let PID='',RUN='',T=null,ITEMS=[],VIEW=[],CUR=-1,PLAY=null,FOLLOW=null,STAT={},FLOW=null,SEQ=0;
-const DRAFT=EMBED?new URLSearchParams(location.search).get('draft'):'';
+if(FRAMED){
+ document.body.classList.add('framed');
+ $('#zoom').hidden=false;
+ $('#zoom').onchange=e=>$('#stage').style.setProperty('--canvas-width',e.target.value);
+}
+let PID='',RUN='',T=null,ITEMS=[],VIEW=[],CUR=-1,PLAY=null,FOLLOW=null,CALLS={},STAT={},FLOW=null,SEQ=0;
+const DRAFT=EMBED?PARAMS.get('draft'):'';
 const NODE_NAME=Object.fromEntries(ALLSTEPS.concat(CHIPS.map(c=>[c[0],c[1]])));NODE_NAME.director='主控 Director Agent';NODE_NAME.tools='工具与任务说明';NODE_NAME.ctxsum='写摘要';
 const KIND_NAME={contract:'研究目标与约束',frontier:'前沿',parent_card:'父版本卡',family_history:'家族历史',failed_attempt:'失败尝试',insight:'经验',pending_insight:'待复核经验',user_note:'路线留言',skill:'技能',project_material:'背景资料',project:'项目设置与说明',tools:'工具与任务说明',memory_library_core:'记忆库核心卡',memory_library_stage:'记忆库阶段包',memory_library_card:'记忆库条目卡片',literature:'文献',current_evidence:'本步证据',gate_feedback:'把关意见'};
 async function j(u){if(EMBED&&!/[?&]project=/.test(u))u+=(u.includes('?')?'&':'?')+'project='+encodeURIComponent(PID);const r=await fetch(u);return r.ok?r.json():null}
@@ -302,10 +327,10 @@ async function loadProject(requestedRun){
  const query='?project='+encodeURIComponent(project);
  const rs=EMBED?[]:await j(API+'/runs'+query);
  if(!rs)throw new Error('运行列表读取失败');
- const run=requestedRun??new URLSearchParams(location.search).get('run')??(EMBED?'':rs[0]?.name||'');
+ const run=requestedRun??PARAMS.get('run')??(EMBED?'':rs[0]?.name||'');
  const flow=await j(API+'/flow'+query+'&run='+encodeURIComponent(run));
  if(!flow||flow.run!==run)throw new Error('所选运行的系统视图读取失败');
- RUN=run;FLOW=flow;CORE=flow.core||'';GCFG=null;T=null;ITEMS=[];STAT={};SUMN=0;
+ RUN=run;FLOW=flow;CORE=flow.core||'';GCFG=null;T=null;ITEMS=[];CALLS={};STAT={};SUMN=0;
  REWORK=Object.entries(GATE_ID).flatMap(([product,gate])=>
   (flow.gate_rules?.[gate]?.return_targets||[]).map(target=>[product,RET_NODE[target]]));
  MODELS=run?{}:(await j(API+'/models'+query)||{});
@@ -319,11 +344,11 @@ async function loadProject(requestedRun){
 function loadError(error){const box=$('#runstate');box.style.display='';box.textContent=error.message}
 async function loadRun(keep){
  // 项目还没有研究运行：照样画出系统结构，只是没有调用可回放
- if(!RUN){T={items:[],markers:[],state:null,models:{}};ITEMS=[];STAT={};SUMN=0;filter();CUR=-1;resetFx();timeline();runState();gateMarks();return false}
- const t=await j(`${API}/trace?project=${PID}&run=${encodeURIComponent(RUN)}`);if(!t||t.run!==RUN){loadError(new Error('所选运行的回放记录读取失败'));return false}const grew=!!T&&t.items.length>ITEMS.length;T=t;ITEMS=t.items;
+ if(!RUN){T={items:[],markers:[],state:null,models:{}};ITEMS=[];CALLS={};STAT={};SUMN=0;filter();CUR=-1;resetFx();timeline();runState();gateMarks();return false}
+ const t=await j(`${API}/trace?project=${encodeURIComponent(PID)}&run=${encodeURIComponent(RUN)}`);if(!t||t.run!==RUN){loadError(new Error('所选运行的回放记录读取失败'));return false}const grew=!!T&&t.items.length>ITEMS.length;T=t;ITEMS=t.items;
  {const m=t.models||{},gc=(t.gates&&t.gates.config)||null,chg=JSON.stringify(gc&&gc.effective_gates)!==JSON.stringify(GCFG&&GCFG.effective_gates);GCFG=gc;if(chg||JSON.stringify(m)!==JSON.stringify(MODELS)){MODELS=m;draw();legendModels()}}   // 模型名按这次运行的调用记录
- STAT={};const cnt=f=>ITEMS.filter(f).length;
- ITEMS.forEach(x=>{if(x.kind==='llm'||x.kind==='fail')STAT[x.node]=(STAT[x.node]||0)+1});for(const k in STAT)STAT[k]=STAT[k]+' 次调用';
+ CALLS={};STAT={};const cnt=f=>ITEMS.filter(f).length;
+ ITEMS.forEach(x=>{if(x.kind==='llm'||x.kind==='fail')CALLS[x.node]=(CALLS[x.node]||0)+1});for(const k in CALLS)STAT[k]=CALLS[k]+' 次调用';
  if(cnt(x=>x.kind==='eval'))STAT.evaluate=cnt(x=>x.kind==='eval')+' 次评测';if(cnt(x=>x.kind==='check'))STAT.checks=cnt(x=>x.kind==='check')+' 次检查';if(cnt(x=>x.kind==='pretest'))STAT.pretest=(STAT.pretest?STAT.pretest+' · ':'')+cnt(x=>x.kind==='pretest')+' 个方案出结果';
  if(cnt(x=>x.node==='rtools'))STAT.rtools=cnt(x=>x.node==='rtools')+' 次检索与抓取';if(cnt(x=>x.node==='ctools'))STAT.ctools=cnt(x=>x.node==='ctools')+' 次工具调用';
  {const sk=ITEMS.filter(x=>x.kind==='skip'&&x.node==='research').pop();if(sk)STAT.research=(STAT.research?STAT.research+' · ':'')+(/复用/.test(sk.label)?'复用证据卡，未联网':'未联网');
@@ -375,7 +400,14 @@ function runState(){const s=T&&T.state,box=$('#runstate');let g=$('#liveg');if(g
  const act=[...new Set([...(s.active||[]),s.current,...live.map(x=>x.node)])].filter(k=>POS['n:'+k]);act.forEach(k=>mark(k,css('--ok')));
  if(act.length||s.current_id){box.style.display='';const d=el('span','dot live');d.style.display='inline-block';box.append(d,el('b',null,act.length?`正在运行：${names(act)}`:`${s.current_id==='orchestrator.approval'?'等你审批':/^gate\./.test(s.current_id)?'等待把关：'+((PRODS.find(z=>GATE_ID[z[0]]===s.current_id.slice(5))||[])[2]||s.current_id):'正在运行：'+s.current_id}`),
   ' ',el('span','mut',live.length?`${live.length} 次模型调用还没返回，点对应的方块能看到已经发出的上下文`:''))}}
-function resetCaps(){for(const [id] of ALLSTEPS)if(!NODES['n:'+id].r.getAttribute('stroke-width').startsWith('2'))CAP['n:'+id][0].textContent=STAT[id]||''}
+function resetCaps(){
+ for(const [id] of ALLSTEPS)if(!NODES['n:'+id].r.getAttribute('stroke-width').startsWith('2'))CAP['n:'+id][0].textContent=STAT[id]||'';
+ if(FRAMED)for(const group of SVG.querySelectorAll('.call-count')){
+  const count=CALLS[group.dataset.node],b=group.querySelector('text');
+  group.setAttribute('display',count?'inline':'none');
+  b.textContent=count||'';b.style.fontSize=count>=100?'12px':'18px'
+ }
+}
 function filter(){avgComp();VIEW=ITEMS.filter(x=>$('#filt').value==='all'||['llm','fail'].includes(x.kind));
  BATCH=[];let b=-1,end=0;VIEW.forEach((x,i)=>{const p=VIEW[i-1];if(p&&p.node===x.node&&x.kind===p.kind&&x.start<end+1){end=Math.max(end,x.ts)}else{b++;end=x.ts}BATCH.push(b)})}
 let BATCH=[];const members=i=>VIEW.map((_,k)=>k).filter(k=>BATCH[k]===BATCH[i]);
@@ -386,6 +418,11 @@ function timeline(){const host=$('#tl');host.innerHTML='';
  for(const id of ['play','restart','prev','next','speed'])$('#'+id).disabled=!VIEW.length;
  $('#filt').disabled=!ITEMS.length;$('#follow').disabled=!RUN;
  if(!T||!ITEMS.length)return;
+ if(FRAMED&&CUR<0){
+  const nodes=Object.keys(CALLS).length,total=Object.values(CALLS).reduce((a,b)=>a+b,0);
+  $('#st').textContent=LANG==='en'?`${total} model calls across ${nodes} nodes · ${ITEMS.length} actions in total`:
+   `${nodes} 个节点共调用模型 ${total} 次 · 全部动作 ${ITEMS.length} 个`
+ }
  const n=VIEW.length;const s=sv('svg',{viewBox:'0 0 1600 66',preserveAspectRatio:'none'},host);
  const X=i=>n<2?800:24+i*(1552/(n-1));sv('line',{x1:20,y1:58,x2:1580,y2:58,stroke:css('--line')},s);
  T.markers.filter(m=>/轮开始|交接|结束|开始实现|辩论第/.test(m.text)).forEach(m=>{let k=VIEW.findIndex(x=>x.ts>=m.ts-1);if(k<0)k=n-1;const x=X(k);
@@ -471,7 +508,7 @@ const NODE_EXTRA={discuss:['启动前主控通过讨论明确目标、约束和�
  finish:['运行结束时系统停下来等你确认结论。','只记录同意与否，不进提示词。'],
  orchestrator:['程序，不调用模型。按状态机推进：研究目标与约束 → Step 1 或细化 → 审批 → 进化 → 复验 → 总结 → 结束；决定下一步叫谁、开几个并行、何时停下等人。','不进提示词。'],
  director:['Agent。研究前在工作台里和你多轮对话：起草研究目标与约束、回答问题、画图。运行中在带「控」标记的把关点检查产物；AI 接管时代替你做决定并写下理由。它不能改约束，默认也不能淘汰路线。','对话时：你这句话；本次会话最近 8 轮（回答各留前 1,500 字，点“新对话”后之前的不再带入）；项目设置与现状；记忆库核心卡全文，加按问题检索到的 6 张条目卡片（检索用这句话和你的前两句话）；工具与任务说明（主控能发起的工具和任务种类，每轮都带）。卡片不够时它按名称打开记忆库条目正文，实验记忆也是按需查。把关时：研究目标与约束，加上被检查的产物。']};
-const DEBUG=new URLSearchParams(location.search).get('debug')==='1';
+const DEBUG=PARAMS.get('debug')==='1';
 function actualCall(x,d){
  const left=$('#left'),right=$('#right');left.replaceChildren();right.replaceChildren();
  left.append(el('h3',null,NODE_NAME[x.node]||x.node),el('p',null,[x.role,x.model].filter(Boolean).join(' · ')));
@@ -522,7 +559,7 @@ const precName=e=>{const p={full:'全文',summary:'摘要',card:'卡片',index:'
  const who=e.summarizer==='program:head'?'程序取开头':'快模型摘要 '+e.summarizer.replace(/^model:[^/]*\//,'');
  return `${p==='全文'?'':p+' · '}${who}${e.original_chars?` · 原文 ${fmt(e.original_chars)} 字`+(e.summary_chars?` → ${fmt(e.summary_chars)} 字`:''):''}${e.summary_cached?' · 用的是存下的摘要':''}${e.summary_error?' · 未写成摘要：'+e.summary_error:''}`};
 const sumTxt=m=>m&&(m.model||m.program)?`；模型摘要 ${m.model} 条${m.cached?`（${m.cached} 条用的是存下的）`:''}${m.program?`、程序取开头 ${m.program} 条`:''}`:'';
-const callUrl=x=>`${API}/callx?project=${PID}&run=${encodeURIComponent(RUN)}&`+(x.live?'act='+encodeURIComponent(x.act):'i='+x.i);
+const callUrl=x=>`${API}/callx?project=${encodeURIComponent(PID)}&run=${encodeURIComponent(RUN)}&`+(x.live?'act='+encodeURIComponent(x.act):'i='+x.i);
 const SRC_NAME=id=>(CHIPS.find(c=>c[0]===AL(id))||[])[1]||NODE_NAME[id]||id||'';
 const short=p=>String(p||'').replace(/^.*\/(上海出差材料汇总|MARS 项目)\//,'');
 function nvStop(){asmClear();NV=null;if(NVT){clearInterval(NVT);NVT=null}}
@@ -653,7 +690,7 @@ function actList(acts,x,onPick){const list=el('div','list');list.style.maxHeight
   if(!y.ok)d.lastChild.style.color='var(--bad)';if(x&&y===x){d.style.color='var(--ins)';d.style.fontWeight='600'}d.onclick=()=>onPick(y);list.append(d)});return list}
 async function actView(x){const Rr=$('#right');Rr.innerHTML='<p class="mut">载入中…</p>';
  if(!x.act){Rr.innerHTML='';Rr.append(el('p','mut','这个动作没有留下单独的记录文件。'));return}
- const d=await j(`${API}/call?project=${PID}&tag=${encodeURIComponent('act:'+RUN+':'+x.act)}`);Rr.innerHTML='';
+ const d=await j(`${API}/call?project=${encodeURIComponent(PID)}&tag=${encodeURIComponent('act:'+RUN+':'+x.act)}`);Rr.innerHTML='';
  if(!d){Rr.append(el('p','mut','取不到这个动作的记录（activity 文件不存在）。'));return}
  if(!DEBUG){
    $('#left').replaceChildren(el('h3',null,NODE_NAME[x.node]||x.label||x.node),el('p',null,'程序'));
@@ -725,7 +762,7 @@ function info(kind,id,k){if(kind==='stage'&&document.querySelector('#asmg[data-r
  if(n.files&&n.files.length){Rr.append(el('h3',null,'源文件'),el('div','mut','点开看全文'));const fl=el('div','list');n.files.forEach(x=>{const d=el('div');d.append(x.path.split('/').slice(-2).join('/'));
    if(x.note)d.append(el('span','tag',x.note));if(x.editable)d.append(el('span','tag e','可在编辑器改'));if(!x.exists)d.append(el('span','tag','不存在'));d.title=x.path;d.onclick=()=>view(x.path);fl.append(d)});Rr.append(fl)}
  else Rr.append(el('p','mut','这一项没有单独的源文件，内容见左侧代码位置。'))}
-async function contractView(n){const Rr=$('#right');Rr.innerHTML='<p class="mut">载入中…</p>';const d=await j(`${API}/call?project=${PID}&tag=${encodeURIComponent('src:'+RUN+':contract')}`);Rr.innerHTML='';
+async function contractView(n){const Rr=$('#right');Rr.innerHTML='<p class="mut">载入中…</p>';const d=await j(`${API}/call?project=${encodeURIComponent(PID)}&tag=${encodeURIComponent('src:'+RUN+':contract')}`);Rr.innerHTML='';
  if(!d||!d.content){Rr.append(el('p','mut','这次运行没有冻结的研究目标与约束文件。'));return}
  Rr.append(el('h3',null,'这次运行用的研究目标与约束'),el('div','path',short(d.frozen)));
  const kv=el('div','kv'),t=v=>v?when(v).slice(5,16):'—';kv.style.gridTemplateColumns='120px 1fr';
@@ -738,13 +775,13 @@ async function contractView(n){const Rr=$('#right');Rr.innerHTML='<p class="mut"
 const srcUsed=id=>id==='ctool'?ITEMS.some(x=>x.coder&&x.system):ITEMS.some(x=>x.kind==='llm'&&(nsrc((x.pack||{}).srcs)[id]!=null||((x.render||{}).sources||[]).map(AL).includes(id)));
 async function srcView(n,id){const Rr=$('#right');Rr.innerHTML='';const none=()=>Rr.append(el('p','mut','这次运行没有用到这个来源。'));
  const rows=(files,tag)=>{const fl=el('div','list');files.forEach(x=>{const d=el('div');d.append(x.path.startsWith('http')?x.path:x.exists===null?'记录 '+x.path.split('/').pop():short(x.path).split('/').slice(-3).join('/'));const t=tag(x);if(t)d.append(el('span','tag',t));if(x.editable)d.append(el('span','tag e','可在编辑器改'));if(x.exists===false)d.append(el('span','tag','文件已不在'));d.title=x.path;if(x.exists!==null&&x.exists!==false)d.onclick=()=>view(x.path);else d.style.cursor='default';fl.append(d)});Rr.append(fl)};
- if(['material','literature','memory','skills','notes','artifacts','kernel'].includes(id)){Rr.innerHTML='<p class="mut">载入中…</p>';const d=await j(`${API}/call?project=${PID}&tag=${encodeURIComponent('src:'+RUN+':'+id)}`);Rr.innerHTML='';
+ if(['material','literature','memory','skills','notes','artifacts','kernel'].includes(id)){Rr.innerHTML='<p class="mut">载入中…</p>';const d=await j(`${API}/call?project=${encodeURIComponent(PID)}&tag=${encodeURIComponent('src:'+RUN+':'+id)}`);Rr.innerHTML='';
   if(!d||!d.files.length){none();return}Rr.append(el('h3',null,`这次运行用到的 ${d.files.length} 个文件`));rows(d.files,x=>`${x.calls} 次调用带了`);return}
  if(!srcUsed(id)){none();return}
  if(n.files&&n.files.length){Rr.append(el('h3',null,'这次运行用到的文件'));rows(n.files.filter(x=>x.exists!==false),x=>x.note)}
  else Rr.append(el('p','mut','这一项没有单独的源文件，内容见左侧代码位置。'))}
 let STAT_LIB='';function libCap(){const k='c:memlib';if(!NODES[k])return;let t=NODES[k].cap;if(!t){const p=POS[k];t=NODES[k].cap=txt(p.x+p.w/2,p.y+p.h+12,'','lbl','middle',NODES[k].g)}t.textContent=STAT_LIB}
-async function memlibOf(){return await j(`${API}/call?project=${PID}&tag=${encodeURIComponent('src:'+RUN+':memlib')}`)}
+async function memlibOf(){return await j(`${API}/call?project=${encodeURIComponent(PID)}&tag=${encodeURIComponent('src:'+RUN+':memlib')}`)}
 async function memlibView(){const Rr=$('#right');Rr.innerHTML='<p class="mut">载入中…</p>';const d=await memlibOf();Rr.innerHTML='';
  if(!d||!d.configured){Rr.append(el('h3',null,d?.snapshot?'未接记忆库':'没有记忆库快照'),el('p','mut',d&&d.snapshot?'运行冻结的记忆库记录里写的是"未配置"。':'这次运行的记录中没有记忆库快照。'));return}
  const c=d.counts||{},ver=`${d.exported_at?String(d.exported_at).slice(0,19):'导出时间未记'} · ${d.total_hash?String(d.total_hash).slice(0,8):'无哈希'}`;
@@ -771,14 +808,14 @@ async function prodView(id){const [, n, title, dest, use]=PRODS.find(z=>z[0]===i
   const rs=gateRecs(id);if(RUN)L.append(el('h4',null,rs.length?`这次运行的把关记录（${rs.length} 条）`:'这次运行没有把关记录'));rs.forEach(r=>{const dt=el('details');const ts=typeof r.timestamp==='number'?when(r.timestamp).slice(5,19):String(r.timestamp||'').slice(5,19);
    dt.append(el('summary',null,`${ts}　${ACTOR_NAME[r.actor]||r.actor}${r.director_for_human?'（代你决定）':''}　${DECISION[r.decision]||r.decision}${r.decision==='return'&&r.target?' → '+(NODE_NAME[RET_NODE[r.target]]||r.target):''}${r.selected&&r.selected.length?'：'+r.selected.join('、'):''}${r.family?' · 路线 '+r.family:''}${r.check?' · '+r.check:''}${r.accepted===false?' · 未被接受':''}`));
    const p=el('pre');p.textContent=(r.comment||'（没有写意见）')+(r.rejection?'\n\n未被接受的原因：'+(typeof r.rejection==='string'?r.rejection:JSON.stringify(r.rejection)):'');dt.append(p);if(r.source!=='existing_check')dt.open=true;L.append(dt)})}
- Rr.innerHTML='<p class="mut">载入中…</p>';const d=RUN?await j(`${API}/call?project=${PID}&tag=${encodeURIComponent('src:'+RUN+':prod-'+id)}`):null;Rr.innerHTML='';
+ Rr.innerHTML='<p class="mut">载入中…</p>';const d=RUN?await j(`${API}/call?project=${encodeURIComponent(PID)}&tag=${encodeURIComponent('src:'+RUN+':prod-'+id)}`):null;Rr.innerHTML='';
  if(id==='minutes'){discussView();return}
  if(!RUN)return;
  if(!d||!d.known){Rr.append(el('p','mut','没有可展示的运行文件记录'));return}
  if(!d.files.length){Rr.append(el('p','mut','这次运行没有对应的文件记录。'));return}
  Rr.append(el('h3',null,`这次运行写下的 ${d.files.length} 个文件`),el('div','mut','点开看内容'));const fl=el('div','list');
  d.files.forEach(f=>{const r=el('div');r.append(short(f.path).split('/runs/').pop().split('/').slice(1).join('/'),el('span','tag',when(f.saved).slice(5,16)));r.title=f.path;r.onclick=()=>view(f.path);fl.append(r)});Rr.append(fl)}
-async function rqOf(){return await j(`${API}/call?project=${PID}&tag=${encodeURIComponent('src:'+RUN+':rq')}`)}
+async function rqOf(){return await j(`${API}/call?project=${encodeURIComponent(PID)}&tag=${encodeURIComponent('src:'+RUN+':rq')}`)}
 async function rqView(){const L=$('#left'),Rr=$('#right');L.innerHTML='';Rr.innerHTML='<p class="mut">载入中…</p>';
  L.append(el('h3',null,bi('调研问题','rq')),el('div','mut','分析 Agent 的产物之一'),el('h4',null,'是什么'),el('p',null,'分析这一次调用除了给出方向，还写出一组调研问题。每个问题带：为什么要查、1 到 3 条英文论文检索词、最多 2 条网页检索词。没有单独的一次调用专门生成问题。'),
   el('h4',null,'外部调研怎么用它'),el('p',null,'先核对同一问题已有的精读卡，至少有两张核验过引文的卡片时复用；不足两张的问题继续搜论文和网页，搜到的来源由模型筛选、抓原文、做成证据卡并核验。'));
@@ -789,7 +826,7 @@ async function rqView(){const L=$('#left'),Rr=$('#right');L.innerHTML='';Rr.inne
   const kv=el('div','kv');kv.style.gridTemplateColumns='96px 1fr';kv.append(el('b',null,'论文检索词'),el('span',null,q.paper_queries.join('；')||'—'),el('b',null,'网页检索词'),el('span',null,q.web_queries.join('；')||'—'),
    el('b',null,'得到的证据卡'),el('span',null,q.cards.length?q.cards.map(c=>`${c.id}${c.reused?'（复用）':''} ${c.title||''}`).join('；'):'没有记录到关联卡'));b.append(kv);Rr.append(b)})}
 async function discussOf(){if(DRAFT){const d=await j('/api/discussions/current?scope='+encodeURIComponent(DRAFT));return d&&{...d,total:d.turns.length}}
- return await j(`${API}/call?project=${PID}&tag=${encodeURIComponent('src:'+RUN+':discuss')}`)}
+ return await j(`${API}/call?project=${encodeURIComponent(PID)}&tag=${encodeURIComponent('src:'+RUN+':discuss')}`)}
 async function discussView(){const Rr=$('#right');Rr.innerHTML='<p class="mut">载入中…</p>';const d=await discussOf();Rr.innerHTML='';
  if(RUN==='director'){Rr.append(el('h3',null,'和主控的对话'),el('p','mut','这里记的是对话栏里主控的每一次调用，问答和研究前讨论都在内。点上方时间条的一格，看那一轮实际收到的上下文。'));return}
  if(DRAFT&&!d){Rr.append(el('p','mut','等待研究目标'));return}
@@ -802,7 +839,7 @@ async function discussView(){const Rr=$('#right');Rr.innerHTML='<p class="mut">�
  const t=sec(`讨论原文（${d.turns.length} 轮）`,!d.minutes);d.turns.forEach(x=>{const p=el('pre');p.textContent=pj(x);t.append(p)})}
 async function view(path,line){const Rr=$('#right');Rr.innerHTML='<p class="mut">载入中…</p>';const r=await j(API+'/file?path='+encodeURIComponent(path)+'&run='+encodeURIComponent(RUN));Rr.innerHTML='';
  Rr.append(el('h3',null,path.split('/').pop()),el('div','path',path));if(!r||r.error){Rr.append(el('p','mut',r?r.error:'取不到'));return}
- if(r.editable){const a=el('a',null,'在提示词编辑器里改这个文件');a.href='/?project='+PID+'&file='+encodeURIComponent(path);a.target='_blank';Rr.append(a)}
+ if(r.editable&&!FRAMED){const a=el('a',null,'在提示词编辑器里改这个文件');a.href='/?project='+encodeURIComponent(PID)+'&file='+encodeURIComponent(path);a.target='_blank';Rr.append(a)}
  const pre=el('pre');Object.assign(pre.style,{maxHeight:'620px',marginTop:'8px',border:'1px solid var(--line)',borderRadius:'8px'});pre.innerHTML=hl(r.content,line);Rr.append(pre);
  if(line){const at=pre.querySelector('.at');if(at)pre.scrollTop=at.offsetTop-pre.offsetTop-80}}
 
@@ -843,8 +880,9 @@ function legendModels(){const m=$('#mlegend');m.innerHTML='';
 }
 // ---------- 中英切换 ----------
 // 图、图例、按钮、状态行切成英文；运行里的真实内容（提示词、模型输出、事件原文）保持原样
-let LANG=(()=>{const q=new URLSearchParams(location.search).get('lang');if(q)return q==='en'?'en':'zh';try{return localStorage.getItem('mars.sysview.lang')==='en'?'en':'zh'}catch(e){return 'zh'}})();
+let LANG=(()=>{const q=PARAMS.get('lang');if(q==='en'||q==='zh')return q;try{return localStorage.getItem('mars.sysview.lang')==='en'?'en':'zh'}catch(e){return 'zh'}})();
 const I18N={'等待你确认启动':'Awaiting start approval','等待研究目标':'Awaiting research goal','等待你的意见':'Awaiting your feedback','主控处理中':'Director is working','等待主控回复':'Awaiting director reply','纪要已起草':'Minutes drafted','讨论纪要草稿':'Draft minutes','实时状态暂时无法读取':'Live status is unavailable','可退回至':'Return destinations','已请求 JSON Schema 输出':'JSON Schema output requested','没有可展示的运行文件记录':'No run files recorded for this product','没有模型摘要调用记录':'No model summarization calls recorded','没有关联的讨论记录':'No discussion linked','没有记忆库快照':'No memory-library snapshot','本次运行的把关者':'Reviewers for this run','内核默认把关者':'Kernel default reviewers','没有冻结的把关配置':'No frozen reviewer configuration','此把关点已跳过':'Gate skipped','按运行配置选路线':'Select routes per run settings','按运行配置确认结论':'Confirm per run settings','按预算与质询结果迭代':'Iterate within the debate budget','实色标题栏 = Agent':'Solid header = agent','所选运行的回放记录读取失败':'Cannot load the selected run trace','所选运行的系统视图读取失败':'Cannot load the selected run view','运行列表读取失败':'Cannot load the run list','MARS 系统视图':'MARS System View','项目':'Project','运行':'Run','⏮ 从头':'⏮ Restart','▶ 回放':'▶ Replay','⏸ 暂停':'⏸ Pause','▶ 继续':'▶ Resume',
+ '画布缩放':'Canvas zoom','适应窗口':'Fit to window','原始大小':'Actual size',
  '只看模型调用':'Model calls only','全部动作':'All actions','跟随运行':'Follow run','提示词编辑器':'Prompt editor',
  '回到第一次调用重新播放':'Replay from the first call','上一个':'Previous','下一个':'Next','回放速度':'Replay speed','每 3 秒读一次运行记录，有新调用就播放':'Read the run every 3 s and play new calls',
  'MARS 上下文加载与智能体循环':'MARS context loading and agent loop',
@@ -945,7 +983,7 @@ function i18nWatch(){if(I18N_OBS)I18N_OBS.disconnect();if(LANG!=='en')return;
  I18N_OBS.observe(document.body,{subtree:true,childList:true,characterData:true})}
 function restoreZh(){const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);let x;while(x=w.nextNode()){const o=I18N_ORIG.get(x);if(o!=null)x.nodeValue=o}
  document.querySelectorAll('[data-zh-title]').forEach(e=>{e.title=e.dataset.zhTitle;delete e.dataset.zhTitle})}
-function setLang(l){LANG=l;try{localStorage.setItem('mars.sysview.lang',l)}catch(e){}document.documentElement.lang=l==='en'?'en':'zh-CN';
+function setLang(l){LANG=l;if(!FRAMED)try{localStorage.setItem('mars.sysview.lang',l)}catch(e){}document.documentElement.lang=l==='en'?'en':'zh-CN';
  if(I18N_OBS){I18N_OBS.disconnect();I18N_OBS=null}if(l==='zh')restoreZh();
  draw();legendModels();resetFx();timeline();if(T){runState();gateMarks()}$('#lang').textContent=l==='en'?'中文':'EN';
  i18nWatch();trAll();if(CUR>=0){const c=CUR;CUR=-1;select(c,false)}}
@@ -965,17 +1003,17 @@ $('#follow').onclick=()=>{if(FOLLOW){clearInterval(FOLLOW);FOLLOW=null;$('#follo
  FOLLOW=setInterval(async()=>{const before=VIEW.length;if(await loadRun(true)&&VIEW.length>before)await select(VIEW.length-1)},3000)};
 $('#lang').onclick=()=>setLang(LANG==='en'?'zh':'en');
 $('#proj').onchange=e=>{stopPlay();PID=e.target.value;T=null;loadProject().catch(loadError)};$('#run').onchange=e=>{stopPlay();loadProject(e.target.value).catch(loadError)};
-window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{draw();resetFx();timeline()});
+if(!FIXED_THEME)SYSTEM_DARK.addEventListener('change',()=>{applyTheme();draw();legendModels();resetFx();timeline();if(T){runState();gateMarks()}});
 (async()=>{
- const q=new URLSearchParams(location.search);PID=q.get('project')||(EMBED?'':'fxp');
+ PID=PARAMS.get('project')||(EMBED?'':'fxp');
  const stage=$('#stage'),controls=document.querySelector('header');stage.inert=true;controls.inert=true;
  draw();$('#st').textContent=LANG==='en'?'Loading…':'正在读取…';
  async function openProject(){
   try{await loadProject()}catch(error){
-   loadError(error);if(EMBED&&q.get('run'))window.setTimeout(openProject,3000);return
+   loadError(error);if(EMBED&&PARAMS.get('run'))window.setTimeout(openProject,3000);return
   }
   if(EMBED&&(RUN||DRAFT))void watchState();
-  stage.inert=false;controls.inert=false;$('#st').textContent='';if(LANG==='en')setLang('en')
+  stage.inert=false;controls.inert=false;if(!FRAMED||!ITEMS.length)$('#st').textContent='';if(LANG==='en')setLang('en')
  }
  await openProject()
 })().catch(loadError);

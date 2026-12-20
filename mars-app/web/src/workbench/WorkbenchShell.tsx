@@ -64,7 +64,7 @@ export default function WorkbenchShell() {
     chooseRun(rid ?? null);
     if (pid) save('mars.project', pid);
     if (rid) save('mars.study.' + pid, rid);
-    navigate('system');
+    navigate('system', view === 'system' ? target : undefined);
   }
 
   useEffect(() => {

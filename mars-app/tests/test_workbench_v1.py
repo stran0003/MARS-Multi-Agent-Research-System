@@ -183,6 +183,28 @@ def test_literature_and_citations_are_round_local(project):
         }
 
 
+def test_local_materials_expose_only_safe_filenames_and_normalized_kinds(project):
+    client, prefix, run = project
+    write(
+        run / "step1/r0/kb_cited.json",
+        [
+            {"id": "K1", "source": r"C:\private\src\model.py", "kind": " Baseline_Code ", "title": "module"},
+            {"id": "K2", "source": "/private/src/train.py", "kind": "baseline_code", "text": "def load(): ..."},
+            {"id": "K3", "source": "private/..", "kind": "/private/src"},
+            {"id": "K4", "source": "private/"},
+            {"id": "K5"},
+        ],
+    )
+    before = snapshot(run)
+    sources = body(client.get(prefix + "/runs/forest/literature"))["data"]["sources"]
+    local = [item for item in sources if item["kind"] == "local"]
+    assert [item["source_name"] for item in local] == ["model.py", "train.py", "", "", ""]
+    assert [item["material_kind"] for item in local] == ["baseline_code", "baseline_code", "", "", ""]
+    assert local[0]["title"] == "module" and local[1]["text"] == "def load(): ..."
+    assert "private" not in json.dumps(sources)
+    assert snapshot(run) == before
+
+
 def test_dag_keeps_cross_route_parents_and_only_pairs_matching_seeds(project):
     client, prefix, _ = project
     graph = body(client.get(prefix + "/runs/forest/evolution"))["data"]

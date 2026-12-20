@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const base = process.env.MARS_APP_BACKEND || 'http://127.0.0.1:8020';
-const folder = resolve('../../local/phase2-screens');
+const folder = resolve(process.env.MARS_SCREEN_DIR || '../../local/phase2-screens');
 const views = ['system','literature','proposals','evolution','trace','memory'];
 const ready = ['.stage-grid','.source-entry','.plan-body','.evo-columns','.tr-tabs','.mem-columns[aria-busy="false"] .mem-evidence'];
 const en = ['System','Literature','Proposals','Evolution','Call trace','Memory'];
@@ -24,9 +24,13 @@ try {
     });
     page.on('pageerror', e => issues.push([view,width,e.message.slice(0,180)]));
     await page.route('**/*', route => {
-      const { pathname } = new URL(route.request().url());
-      const method = route.request().method();
-      if (pathname.startsWith('/api/') || (method !== 'GET' && !pathname.endsWith('/memory/screen'))) {
+      const request = route.request();
+      const { origin, pathname } = new URL(request.url());
+      const method = request.method();
+      const panorama = view === 'system' && method === 'GET' && origin === new URL(base).origin &&
+        pathname.startsWith('/api/sysview/') && request.frame().parentFrame() === page.mainFrame() &&
+        (request.isNavigationRequest() ? pathname === '/api/sysview/page' : new URL(request.frame().url()).pathname === '/api/sysview/page');
+      if ((pathname.startsWith('/api/') && !panorama) || (method !== 'GET' && !pathname.endsWith('/memory/screen'))) {
         issues.push([view,width,method,pathname]);
         return route.abort();
       }
@@ -62,8 +66,15 @@ try {
       await page.waitForFunction(() => document.documentElement.lang === 'zh-CN');
       const shot = name => page.screenshot({path:resolve(folder,name + '-' + width + '.png'), animations:'disabled'});
       if (view === 'literature') {
+        await page.locator('.local-source-note').waitFor();
+        const titles = await page.locator('.source-copy strong').allTextContents();
+        for (const title of ['model.py · 模块说明','model.py · def features','train.py · def load']) {
+          check(titles.includes(title), [view,width,title]);
+        }
+        await shot('literature-clarity');
         await page.locator('.source-entry').first().click();
         await page.locator('.wb-drawer').waitFor();
+        await page.locator('.wb-drawer .wb-code').first().waitFor();
         await shot('source');
         await page.keyboard.press('Escape');
       }
@@ -96,12 +107,44 @@ try {
         await shot('inspector');
         await page.locator('dialog').waitFor();
         await page.keyboard.press('Escape');
+        if (width === 1280) await page.setViewportSize({width,height:980});
         await page.locator('.segmented button').last().click();
-        const svg = page.frameLocator('.panorama iframe').locator('svg');
-        try { await svg.first().waitFor({timeout:3000}); } catch { issues.push([view,width,'No panorama']); }
-        check(await page.frameLocator('.panorama iframe').locator('svg text').count() > 20,'Empty panorama');
-        await page.screenshot({path:resolve(folder,'panorama-' + width + '.png')});
+        const frame = page.frameLocator('.panorama iframe');
+        const verifyPanorama = async theme => {
+          await frame.locator('html[data-theme=' + theme + '] #tl .bar').first().waitFor();
+          const calls = await frame.locator('#tl .bar').count();
+          const counts = await frame.locator('.call-count:visible .badge').allTextContents();
+          check(counts.reduce((sum,n) => sum + Number(n),0) === calls, [view,width,theme,'call counts',counts,calls]);
+          check(await frame.locator('header :is(h1,label,a,#lang):visible').count() === 0, 'Duplicate panorama controls');
+          check(await page.evaluate(() => document.documentElement.scrollWidth === innerWidth), [view,width,theme,'panorama']);
+        };
+        await verifyPanorama('light');
+        await shot('panorama-live');
+        const canvas = frame.locator('#stage svg');
+        const fit = await canvas.evaluate(svg => svg.getBoundingClientRect().width);
+        for (const zoom of [150,200]) {
+          await frame.locator('#zoom').selectOption(zoom + '%');
+          const actual = await canvas.evaluate(svg => svg.getBoundingClientRect().width);
+          check(Math.abs(actual - fit * zoom / 100) < 1, [view,width,'zoom',zoom,actual]);
+          check(await page.evaluate(() => document.documentElement.scrollWidth === innerWidth), [view,width,zoom,'overflow']);
+        }
+        await frame.locator('#zoom').selectOption('100%');
+        await frame.locator('.call-count[data-node=director]').click();
+        await frame.locator('#right pre').first().waitFor();
+        check((await frame.locator('#left h3').innerText()).includes('Director'), 'Director drill-down');
+        await page.getByRole('button',{name:'深色'}).click();
+        await verifyPanorama('dark');
+        await frame.locator('#play').click();
+        await frame.locator('#fx .pulse').first().waitFor();
+        await frame.locator('#play').click();
+        await shot('panorama-live-dark');
+        await page.getByRole('button',{name:'English',exact:true}).click();
+        await frame.locator('html[lang=en] #tl .bar').first().waitFor();
+        check(await frame.locator('#zoom option').first().innerText() === 'Fit to window', 'English panorama controls');
+        await page.getByRole('button',{name:'中文',exact:true}).click();
+        await page.getByRole('button',{name:'浅色'}).click();
         await page.locator('.segmented button').first().click();
+        if (width === 1280) await page.setViewportSize({width,height:860});
       }
     }
     await page.getByRole('button',{name:'深色'}).click();

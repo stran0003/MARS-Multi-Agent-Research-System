@@ -58,6 +58,8 @@ export interface SourceRef extends Ref { round_id: string; source_id: string }
 export interface Source extends SourceRef {
   kind: string;
   title: string;
+  source_name?: string;
+  material_kind?: string;
   abstract?: string;
   text?: string;
   url?: string;

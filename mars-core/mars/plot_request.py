@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-
 import json
 import re
 import time
@@ -13,13 +12,19 @@ from mars.project import Scope
 
 
 def interpret(root, text, context, llm=None, *, deadline=None):
+    if context.get('page') in {'new-research', 'study-draft', 'discussion'}:
+        return None
+
+    drawing = (
+        r'画|绘|作图|叠图|叠加.*(?:曲线|频谱|图|折线|散点|直方图)|(?:曲线|频谱|图|折线|散点).*叠'
+        r'|\b(plot|chart|graph|overlay)\b'
+    )
+    if not re.search(drawing, text, re.IGNORECASE):
+        return None
+    if re.search(r'脚本|派生|极坐标|polar|mermaid|drawio|3d', text, re.IGNORECASE):
+        return None
     from mars.director import declaration
 
-    drawing = r'画|绘|作图|叠(?:图|加)|叠.*(?:曲线|频谱)|(?:曲线|频谱).*叠|\b(plot|chart|graph|overlay)\b'
-    if context.get('page') == 'new-research' or not re.search(drawing, text, re.I):
-        return None
-    if re.search(r'脚本|派生|极坐标|polar|mermaid|drawio|3d', text, re.I):
-        return None
     rows = figures.table(root)
     selected = context.get('selected', [])
     chosen = [r for r in rows if r['id'] in selected] if selected else rows
@@ -36,9 +41,11 @@ def interpret(root, text, context, llm=None, *, deadline=None):
     labels.update(
         {k: v for k, v in {'budget.steps': '评测步数', 'seed': '种子', 'created': '时间'}.items() if k in columns}
     )
-    mentioned = [c for c in columns if any(re.search(re.escape(alias), text, re.I) for alias in {c, labels[c]})]
+    mentioned = [
+        c for c in columns if any(re.search(re.escape(alias), text, re.IGNORECASE) for alias in {c, labels[c]})
+    ]
     # Only an explicit table y-versus-x request is deterministic. Other plots get one fast call.
-    if len(mentioned) == 2 and re.search(r'随.+变化|\bversus\b|\bvs\.?\b', text, re.I):
+    if len(mentioned) == 2 and re.search(r'随.+变化|\bversus\b|\bvs\.?\b', text, re.IGNORECASE):
         ordered = sorted(
             mentioned,
             key=lambda c: min(text.lower().find(a.lower()) for a in (c, labels[c]) if a.lower() in text.lower()),
@@ -52,10 +59,10 @@ def interpret(root, text, context, llm=None, *, deadline=None):
             + aliases(x)
             + r'\s*变化的?(图|折线图|曲线|散点图|柱状图)(?:[，,]\s*按数据集(?:分颜色|着色|分组))?[。.!]?'
         )
-        exact = re.fullmatch(pattern, text.strip(), re.I)
+        exact = re.fullmatch(pattern, text.strip(), re.IGNORECASE)
         if not exact:
             return _model(root, text, context, rows, chosen, labels, llm, deadline)
-        grouped = bool(re.search(r'按数据集|by dataset', text, re.I))
+        grouped = bool(re.search(r'按数据集|by dataset', text, re.IGNORECASE))
         datasets = sorted({r['dataset'] for r in chosen}) if grouped else [None]
         series = []
         for dataset in datasets:

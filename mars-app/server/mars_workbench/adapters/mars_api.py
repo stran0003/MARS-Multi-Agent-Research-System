@@ -174,4 +174,9 @@ class ExecutionAdapter:
 
     def resume_run(self, ref: RunRef):
         api, _ = self.projects.writable(ref)
-        api.resume(ref.run_id)
+        from mars.integrity import RunInvalidated
+
+        try:
+            api.resume(ref.run_id)
+        except RunInvalidated as exc:
+            raise Conflict(str(exc)) from exc

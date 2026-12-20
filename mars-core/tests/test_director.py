@@ -5,9 +5,9 @@ import json
 
 import pytest
 import yaml
-
 from mars import api
 from mars.director import Result, ask, confirm, contract_draft, validate_result
+from mars.plot_request import interpret
 from mars.run import Run
 from mars.step2 import Evolver
 from mars.store import Store
@@ -76,11 +76,12 @@ def test_three_goal_phrasings_produce_expected_editable_contracts_and_defaults(p
         "approval_mode": "ai_takeover",
     }
     saved = confirm(project, "confirmed", edited)
-    on_disk = yaml.safe_load((project / 'tasks/confirmed.yaml').read_text())
+    path = project / 'tasks/confirmed.yaml'
+    assert saved["path"] == str(path)
+    on_disk = yaml.safe_load(path.read_text(encoding="utf-8"))
     assert on_disk["title"] == "Edited title" and not on_disk["human_approval"]
     assert "acceptable" not in on_disk["targets"]["gates"][1]
-    assert saved["path"].endswith('tasks/confirmed.yaml')
-    history = json.loads((project / 'runs/director.jsonl').read_text())
+    history = json.loads((project / 'runs/director.jsonl').read_text(encoding="utf-8"))
     assert history["text"] == text and history["context"]["page"] == "new-research"
 
 
@@ -139,6 +140,31 @@ def test_all_eight_task_kinds_are_plans_and_registry_is_injected(project, kind):
     assert not (project / "runs/jobs").exists()
 
 
+def test_tool_arguments_are_normalized_without_changing_the_model_result(project):
+    params = {"name": "experiments", "arguments": {"limit": 3}}
+    value = Result(action="task", args={"kind": "tool", "params": params})
+    original = value.model_dump()
+    registry = [{"name": "experiments", "parameters": {"type": "object", "required": ["limit"]}}]
+    result = validate_result(project, value, registry=registry)
+    assert result["args"] == {"kind": "tool", "params": {"name": "experiments", "args": {"limit": 3}}}
+    assert value.model_dump() == original
+
+
+@pytest.mark.parametrize(
+    "kind, fields",
+    [
+        ("tool", {"arguments": {}, "unexpected": True}),
+        ("tool", {"arguments": {}, "args": {}}),
+        ("tool", {"arguments": "invalid"}),
+        ("analyze", {"arguments": {}}),
+    ],
+)
+def test_tool_arguments_alias_keeps_strict_task_validation(project, kind, fields):
+    value = Result(action="task", args={"kind": kind, "params": {"name": "experiments", **fields}})
+    with pytest.raises(ValueError, match="Additional properties"):
+        validate_result(project, value, registry=[{"name": "experiments"}])
+
+
 def test_weak_director_selects_option_then_generates_only_that_action(project):
     model = Model(
         [
@@ -150,6 +176,31 @@ def test_weak_director_selects_option_then_generates_only_that_action(project):
     result = ask(project, "what do we know", llm=model)
     assert result["action"] == "answer" and [tag for tag, _ in model.calls] == ["director.choice", "director.ask"]
     assert all(action in model.calls[0][1][0]["content"] for action in ("research", "task", "figure", "answer"))
+
+
+@pytest.mark.parametrize(
+    "context, text",
+    [
+        ({}, "请细化两级块蝶形叠加 3M 实乘分解方案"),
+        ({"page": "new-research"}, "叠加两条训练曲线"),
+        ({"page": "study-draft"}, "画残差随步数变化曲线"),
+        ({"page": "discussion"}, "叠图"),
+    ],
+)
+def test_research_discussion_bypasses_plot_routing(project, context, text):
+    model = Model([{"action": "answer", "args": {"text": "请选择字段"}}])
+    assert interpret(project, text, context, llm=model) is None
+    assert not model.calls
+
+
+@pytest.mark.parametrize(
+    "text", ["叠加两条训练曲线", "画残差随步数变化曲线", "将两组频谱叠在一起", "两组散点叠在一起", "叠图"]
+)
+def test_explicit_plot_requests_reach_plot_model(project, text):
+    figure = {"title": text, "type": "line", "series": [{"source": {"table": "score"}}]}
+    model = Model([{"action": "figure", "args": figure}])
+    assert interpret(project, text, {}, llm=model)["action"] == "figure"
+    assert model.calls[0][0] == "director.plot"
 
 
 @pytest.mark.parametrize("type", ["line", "scatter", "bar", "heatmap", "box", "lineage"])

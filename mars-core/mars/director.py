@@ -17,13 +17,14 @@ from pydantic import BaseModel, ConfigDict, Field, create_model
 from mars import jobs
 from mars.jobs import KINDS
 from mars.llm import LLM, ModelConfigurationError, ModelUnavailable
-from mars.osutil import lock, unlock
-from mars.project import RUN_ID, Scope, research_settings, route_directories
 from mars.materials import declaration
 from mars.objectives import numeric as finite
-from mars.store import Store
-from mars.tools import arguments, catalog, schema as object_schema
+from mars.osutil import lock, unlock
+from mars.project import RUN_ID, Scope, research_settings, route_directories
 from mars.recovery import RETRY_DEFAULTS
+from mars.store import Store
+from mars.tools import arguments, catalog
+from mars.tools import schema as object_schema
 
 ACTIONS = ("research", "task", "figure", "answer", "read", "onboard", "control")
 CONTROL_OPERATIONS = (
@@ -374,6 +375,16 @@ def validate_result(root: Path, value: Result, registry=None) -> dict:
     elif value.action == "control":
         args = control_request(root, args)
     elif value.action == "task":
+        params = args.get('params')
+        if (
+            args.get('kind') == 'tool'
+            and isinstance(params, dict)
+            and 'args' not in params
+            and isinstance(params.get('arguments'), dict)
+        ):
+            params = params.copy()
+            params['args'] = params.pop('arguments')
+            args = {**args, 'params': params}
         arguments(TASK_RESULT_SCHEMA, args)
         from mars.task_schema import parse
 
@@ -388,7 +399,7 @@ def validate_result(root: Path, value: Result, registry=None) -> dict:
             raise ValueError("图表描述需要标题、图型和序列")
         for series in args["series"]:
             if not isinstance(series, dict):
-                raise ValueError("图表序列必须是映射")
+                raise ValueError("图表序列必须是映射")  # noqa: TRY004 - invalid model output
             source = series.get("source", {})
             if not isinstance(source, dict) or not (
                 (set(source) == {"experiment", "series"} and isinstance(source["series"], str))
@@ -661,7 +672,9 @@ def ask(project_root, text: str, context: dict | None = None, *, registry=None, 
             Entry('director:task:' + kind, 'project_material', dump(spec), card=dump(spec), index=kind)
             for kind, spec in SCHEMAS.items()
         ]
-    from mars.inspection import index as research_index, read as inspect_read, compact
+    from mars.inspection import compact
+    from mars.inspection import index as research_index
+    from mars.inspection import read as inspect_read
     from mars.store import records
 
     limits, since = dialogue_settings(root), conversation_start(root, conversation_scope(context))
@@ -715,15 +728,15 @@ def ask(project_root, text: str, context: dict | None = None, *, registry=None, 
         entries.append(
             Entry('director:research-summary', 'current_evidence', digest, card=digest, strength=10, required=True)
         )
-    from mars.presentation import VOCABULARY, public_text
     from mars.inspection import fact_blocks
+    from mars.presentation import VOCABULARY, public_text
 
     blocks = fact_blocks(summary)
     if (
         summary.get('contract_review', {}).get('external_research') is False
         and not summary.get('external_requests_recorded')
-        and re.search(r'外部|联网|external|internet', text, re.I)
-        and re.search(r'查|调研|来源|搜|source|search|research', text, re.I)
+        and re.search(r'外部|联网|external|internet', text, re.IGNORECASE)
+        and re.search(r'查|调研|来源|搜|source|search|research', text, re.IGNORECASE)
     ):
         result = {'action': 'answer', 'args': {'text': blocks['external_research'], 'experiments': []}}
         _history(root, text, context, result)
@@ -921,7 +934,7 @@ def ask(project_root, text: str, context: dict | None = None, *, registry=None, 
                         strength=4,
                     )
                 )
-        spans = {
+        spans: dict[str, list[tuple[str, str | None]]] = {
             'research': [('research:', 'task: args')],
             'task': [('task: args', 'figure: args'), ('描述表达不了', 'answer: args')],
             'figure': [('figure: args', '描述表达不了')],
@@ -983,11 +996,14 @@ def ask(project_root, text: str, context: dict | None = None, *, registry=None, 
                     lookup = value.args.get('params') if value.action == 'task' else None
                     if isinstance(lookup, dict) and lookup.get('name') in ('memory_query', 'memory_objects'):
                         # A memory lookup is a way to answer the question, not a task whose raw table is the reply.
-                        chosen = lookup.get('args') if isinstance(lookup.get('args'), dict) else {}
-                        value = Result(action='read', args={'topic': lookup['name'], **chosen})
+                        lookup_args = lookup.get('args')
+                        if not isinstance(lookup_args, dict):
+                            lookup_args = {}
+                        value = Result(action='read', args={'topic': lookup['name'], **lookup_args})
                     if value.action == 'read':
-                        from mars.inspection import read, references as saved_references
                         from mars.activity import action, current
+                        from mars.inspection import read
+                        from mars.inspection import references as saved_references
 
                         if reads >= 3:
                             break
@@ -1072,7 +1088,7 @@ def ask(project_root, text: str, context: dict | None = None, *, registry=None, 
                             r'达标|达到期望|未达到目标|未实施|降级|跳过|未修订|提前收尾|(?:用时|耗时|预算|核验|精读|证据卡|检索).{0,30}\d|'
                             r'expected|not.implemented|degrad|downgrad|\d[\d.,]*\s*(?:seconds?|minutes?|hours?|篇|条|次|秒|分钟|小时)',
                             value.args.get('text', ''),
-                            re.I,
+                            re.IGNORECASE,
                         )
                     ):
                         messages.append(
@@ -1158,7 +1174,7 @@ def _salvage_answer(content: str) -> str | None:
     match = re.search(
         r'"text"\s*:\s*"(.*)"\s*(?:,\s*"(?:experiments|discuss|ready)"\s*:\s*(?:\[[^\]]*\]|true|false)\s*)*\}\s*\}\s*(?:```)?\s*$',
         content,
-        re.S,
+        re.DOTALL,
     )
     if not match:
         return None

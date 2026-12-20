@@ -1,4 +1,4 @@
-"""Pause diagnostics in the public V2 read models."""
+"""Pause and resume diagnostics in the public V2 API."""
 
 import pytest
 from mars import api
@@ -14,6 +14,14 @@ def project(tmp_path, monkeypatch):
     write(run / "contract.yaml", {"title": "Canopy classification", "metric": "accuracy"})
     client, prefix = mount(root, tmp_path, monkeypatch)
     return client, prefix, run
+
+
+def test_resume_invalidated_run_returns_conflict_with_reason(project):
+    client, prefix, run = project
+    reason = "受保护文件已改变，本次运行读数作废"
+    write(run / "invalidation.json", {"reason": reason})
+    response = client.post(prefix + "/runs/forest/resume")
+    assert body(response, 409)["data"] == {"detail": reason + "；请使用新的 run-id"}
 
 
 def test_model_error_is_consistent_and_read_only(project):

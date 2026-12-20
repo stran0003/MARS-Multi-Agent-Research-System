@@ -5,11 +5,12 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 import yaml
 
+from .database import open_readonly
 from .model import digest
 
 JSON_COLUMNS = {'details', 'metrics', 'checks', 'budget', 'parents'}
@@ -94,10 +95,10 @@ class Source:
 @contextmanager
 def open_source(root):
     path = scoped(root, 'runs/mars.db')
-    db = sqlite3.connect(path.as_uri() + '?mode=ro', uri=True) if path.is_file() else sqlite3.connect(':memory:')
-    db.row_factory = sqlite3.Row
-    try:
-        if not path.is_file():
+    persisted = path.is_file()
+    with open_readonly(path) if persisted else closing(sqlite3.connect(':memory:')) as db:
+        db.row_factory = sqlite3.Row
+        if not persisted:
             # A journal-only project can be queried before its first kernel write, without migration.
             db.executescript(
                 'CREATE TABLE candidates(id TEXT,parents TEXT,family TEXT,summary TEXT,commit_hash TEXT,details TEXT);'
@@ -142,5 +143,3 @@ def open_source(root):
         db.execute('PRAGMA query_only=ON')
         db.execute('BEGIN')
         yield Source(root, db)
-    finally:
-        db.close()

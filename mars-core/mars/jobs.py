@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import builtins
-import copy
 import errno
 import hashlib
 import json
@@ -120,6 +119,22 @@ def atomic_json(path: Path, value: Any) -> None:
     atomic_text(path, json.dumps(value, ensure_ascii=False, indent=1))
 
 
+def read_atomic_text(path: Path) -> str:
+    """A concurrent atomic rename can briefly deny a Windows reader access."""
+    attempt = 0
+    while True:
+        try:
+            return path.read_text(encoding="utf-8")
+        except PermissionError as error:
+            sharing_error = getattr(error, 'winerror', None) in (5, 32) or (
+                os.name == 'nt' and error.errno == errno.EACCES
+            )
+            if not sharing_error or attempt == 5:
+                raise
+            time.sleep(0.01 * 2**attempt)
+            attempt += 1
+
+
 def atomic_text(path: Path, value: str) -> None:
     temp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
     try:
@@ -150,15 +165,23 @@ def directory(job_id: str, project_root: str | Path | None = None) -> Path:
     return path
 
 
+def _snapshot(path: Path) -> tuple[dict, dict]:
+    # Atomic replacement gives readers a complete snapshot without taking the writer's lock.
+    original = json.loads(read_atomic_text(path / "job.json"))
+    root = str(path.resolve().parents[2])
+    data = rebase(original, original.get('project_root', root), root)
+    if original.get('project_root') != data.get('project_root'):
+        data['previous_project_roots'] = [*original.get('previous_project_roots', []), original['project_root']]
+    if data["state"] == "completed" and data.get("error"):
+        data.update(state="interrupted", result_level=None)
+    return original, data
+
+
 @contextmanager
 def edit(path: Path) -> Iterator[dict[str, Any]]:
     with (path / "state.lock").open("a+", encoding="utf-8") as handle:
         osutil.lock(handle, blocking=True)
-        data = json.loads((path / "job.json").read_text(encoding="utf-8"))
-        original = copy.deepcopy(data)
-        data = rebase(data, data.get('project_root', str(path.resolve().parents[2])), str(path.resolve().parents[2]))
-        if original.get('project_root') != data.get('project_root'):
-            data['previous_project_roots'] = [*original.get('previous_project_roots', []), original['project_root']]
+        original, data = _snapshot(path)
         yield data
         if data != original:
             atomic_json(path / "job.json", data)
@@ -232,13 +255,16 @@ def _alive(path: Path, data: dict[str, Any]) -> bool:
     pid = data.get("pid")
     if not isinstance(pid, int) or pid <= 0 or not process_alive(pid):
         return False
-    with (path / "worker.lock").open("a+", encoding="utf-8") as handle:
+    # Until the worker has acquired its lease, even a momentary probe of a
+    # previous worker's lock could make the new worker exit on startup.
+    if not (path / "worker.started").exists():
+        return time.time() - data.get("started_at", 0) < STALE_SECONDS
+    with suppress(FileNotFoundError), (path / "worker.lock").open(encoding="utf-8") as handle:
         try:
             osutil.lock(handle)
         except BlockingIOError:
             return True
-    # The launcher writes pid before the new interpreter acquires its lease.
-    return not (path / "worker.started").exists() and time.time() - data.get("started_at", 0) < STALE_SECONDS
+    return False
 
 
 def _launch(path: Path, data: dict[str, Any]) -> None:
@@ -356,29 +382,26 @@ def status(job_id: str, *, project_root: str | Path | None = None) -> dict[str, 
     path = directory(job_id, project_root)
     if not (path / "job.json").is_file():
         raise ValueError(f"任务 {job_id} 不存在")
-    with edit(path) as data:
-        if data["state"] == "completed" and data.get("error"):
-            data.update(state="interrupted", result_level=None)
-        running = _alive(path, data)
-        heartbeat = path / "heartbeat"
-        age = time.time() - (heartbeat.stat().st_mtime if heartbeat.exists() else data["created_at"])
-        dead = data.get('pid') and not process_alive(data['pid'])
-        if (
-            data["state"] in ("running", "waiting_model")
-            and not running
-            and (dead or age > STALE_SECONDS or (path / "worker.started").exists())
-        ):
-            _account_time(data, heartbeat.stat().st_mtime if heartbeat.exists() else data["created_at"])
-            log = path / "log.txt"
-            tail = (
-                log.read_text(encoding="utf-8", errors="replace")[-4000:].strip().splitlines() if log.is_file() else []
-            )
-            reason = tail[-1] if tail else "Worker exited before completion"
-            if "No module named" in reason:
-                reason += "；请使用安装目录的 Python，并运行 mars doctor 检查依赖和模块路径"
-            data.update(state="interrupted", error=data.get("error") or reason)
-        result = {**data, "running": running, "heartbeat_age": max(0, age)}
-        _account_time(result)
+    _, data = _snapshot(path)
+    running = _alive(path, data)
+    heartbeat = path / "heartbeat"
+    last_seen = heartbeat.stat().st_mtime if heartbeat.exists() else data["created_at"]
+    age = time.time() - last_seen
+    dead = data.get('pid') and not process_alive(data['pid'])
+    if (
+        data["state"] in ("running", "waiting_model")
+        and not running
+        and (dead or age > STALE_SECONDS or (path / "worker.started").exists())
+    ):
+        _account_time(data, last_seen)
+        log = path / "log.txt"
+        tail = log.read_text(encoding="utf-8", errors="replace")[-4000:].strip().splitlines() if log.is_file() else []
+        reason = tail[-1] if tail else "Worker exited before completion"
+        if "No module named" in reason:
+            reason += "；请使用安装目录的 Python，并运行 mars doctor 检查依赖和模块路径"
+        data.update(state="interrupted", error=data.get("error") or reason)
+    result = {**data, "running": running, "heartbeat_age": max(0, age)}
+    _account_time(result)
     return result
 
 

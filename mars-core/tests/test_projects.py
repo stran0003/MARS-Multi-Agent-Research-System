@@ -124,6 +124,7 @@ def test_workbench_views_use_the_run_binding(toy: Path) -> None:
     (folder / "record.json").write_text(json.dumps(record))
     found = api.iteration_diff("same-run", "P00", 1, project_root=toy)
     assert "+    return [1.0, x, x * x]" in found["files"][0]["patch"]
+    assert not (folder / "diff.json").exists()
     assert api.route_summaries("same-run", project_root=toy)[0]["iterations"][0]["candidate_dir"] == str(candidate)
     (toy / ".mars/project.yaml").write_text("schema_version: 2\nrepo: {path: /missing}\n")
     assert api._kernel(toy, workdir=candidate).context.binding["id"] == context.binding["id"]
@@ -137,7 +138,19 @@ def test_foreign_artifact_symlink_is_not_read(toy: Path, tmp_path: Path) -> None
     prepare(toy)
     foreign = tmp_path / "foreign-events.jsonl"
     foreign.write_text('{"message":"must not be read"}\n')
-    os.symlink(foreign, toy / "runs/same-run/events.jsonl")
+    link = toy / "runs/same-run/events.jsonl"
+    try:
+        os.symlink(foreign, link)
+    except OSError as error:
+        if getattr(error, "winerror", None) != 1314:
+            raise
+        # Without symlink privileges, a real directory junction tests the same
+        # containment check before any attempt to open the redirected artifact.
+        target = tmp_path / "external"
+        target.mkdir()
+        foreign.rename(target / foreign.name)
+        subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", str(link), str(target)], check=True)
+        assert link.resolve() == target.resolve()
     with pytest.raises(ValueError, match="产物链接"):
         api.events("same-run", project_root=toy)
 

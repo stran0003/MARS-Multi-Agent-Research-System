@@ -19,6 +19,8 @@ from typing import Any
 
 import yaml
 
+from mars.osutil import is_within
+
 ROOT = Path(__file__).resolve().parents[1]
 RUN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}\Z")
 ROUTE_ID = re.compile(r"[A-Z][A-Za-z0-9_-]*")
@@ -262,7 +264,7 @@ class Scope:
         path = self.root / name
         if '.private' in path.resolve().parts:
             raise ValueError('私有留出读数不通过查询接口提供')
-        if not path.resolve().is_relative_to(self.root):
+        if not is_within(path, self.root):
             raise ValueError(f"项目路径链接到项目以外：{path}")
         return path
 

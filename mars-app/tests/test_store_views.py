@@ -78,8 +78,9 @@ def test_archive_http_routes_are_project_scoped(tmp_path, monkeypatch):
     assert client.get('/api/experiments/missing').status_code == 404
     assert client.get('/api/archive/candidates').json()[0]['family'] == 'A'
     assert client.get('/api/health').json()['version']
-    # This is an API read, including the kernel-owned one-time legacy import; no evaluation executes.
+    # The kernel projects legacy history in memory, without initializing the archive.
     assert core.load(CORE_ROOT).API_VERSION == 16
+    assert not (roots[0] / 'runs/mars.db').exists()
     assert not (roots[1] / 'runs/mars.db').exists()
     name = 'screen/80M/任意 图.svg'
     put(roots[0] / 'runs/old/contract.yaml', 'title: old')

@@ -270,17 +270,16 @@ def confirm_contract(name: str, contract: dict, *, project_root: str | Path | No
 
 
 def insights(*, project_root: str | Path | None = None) -> builtins.list[dict[str, Any]]:
-    from mars.insights import refresh_conditions
     from mars.project import inspect
-    from mars.store import Store
+    from mars.store import StoreReader, conditions
 
     scope = _scope(project_root)
     # Saved-only old projects remain readable without an executable binding.
     _, context = inspect(scope.root)
-    current = refresh_conditions(context) if context is not None else ''
+    current = conditions(context) if context is not None else ''
     return [
         {**row, **({'status': 'pending_review'} if current and row['conditions'] != current else {})}
-        for row in Store(scope.root).rows("insights", limit=10000)
+        for row in StoreReader(scope.root).rows("insights", limit=10000)
     ]
 
 
@@ -291,9 +290,9 @@ def edit_insight(id: str, changes: dict, *, project_root: str | Path | None = No
 
 
 def insight_evidence(id: str, *, project_root: str | Path | None = None) -> builtins.list[dict[str, Any]]:
-    from mars.store import Store
+    from mars.store import StoreReader
 
-    store = Store(_scope(project_root).root)
+    store = StoreReader(_scope(project_root).root)
     found = store.rows("insights", id=id)
     if not found:
         raise ValueError("经验不存在")
@@ -301,10 +300,10 @@ def insight_evidence(id: str, *, project_root: str | Path | None = None) -> buil
 
 
 def call_context(id: str, *, project_root: str | Path | None = None) -> dict[str, Any]:
-    from mars.store import Store
+    from mars.store import StoreReader
 
     scope = _scope(project_root)
-    found = Store(scope.root).rows("calls", id=id)
+    found = StoreReader(scope.root).rows("calls", id=id)
     if not found or not found[0]["context_manifest"]:
         raise ValueError("调用没有上下文清单")
     from mars.observability import context
@@ -795,9 +794,6 @@ def _resume_run(run_id: str, approve: Any = None, *, project_root: str | Path | 
 
 
 def list_runs(*, project_root: str | Path | None = None) -> builtins.list[dict[str, Any]]:
-    from mars.store import Store
-
-    Store(_scope(project_root).root)
     runs = []
     root = _scope(project_root).runs
     for path in sorted(root.iterdir()) if root.exists() else []:
@@ -806,7 +802,7 @@ def list_runs(*, project_root: str | Path | None = None) -> builtins.list[dict[s
                 {
                     "run_id": path.name,
                     "title": _contract_title(path),
-                    "phase": status(path.name, project_root=project_root)["phase"],
+                    "phase": status(path.name, project_root=project_root, summary_only=True)["phase"],
                 }
             )
     return runs
@@ -875,7 +871,7 @@ def status(
         result["kind"] = "refine" if (run / "step1/r0/user_proposal.md").exists() else "rsi"
     link = run / "job_id"
     if link.is_file():
-        job = jobs.status(link.read_text(encoding="utf-8"), project_root=project_root)
+        job = jobs.status(jobs.read_atomic_text(link).strip(), project_root=project_root)
         result.update(job_id=job["id"], task_state=job["state"], task_error=job.get("error"))
     result.update(research_state(run_id, project_root=project_root))
     account = read(run, 'model_account_error.json')
@@ -949,9 +945,7 @@ def research_state(run_id: str, *, project_root: str | Path | None = None) -> di
     }
     link = path / 'job_id'
     auto = (
-        jobs.status(link.read_text(encoding='utf-8').strip(), project_root=project_root)['params'].get(
-            'auto_approve', False
-        )
+        jobs.status(jobs.read_atomic_text(link).strip(), project_root=project_root)['params'].get('auto_approve', False)
         if link.is_file()
         else False
     )
@@ -969,15 +963,26 @@ def research_state(run_id: str, *, project_root: str | Path | None = None) -> di
     }
 
 
+class ApprovalConflict(ValueError):
+    """The pending node changed between review and submission."""
+
+
 def approve_research(
-    run_id: str, answer: Any = None, *, approval_id: str | None = None, project_root: str | Path | None = None
+    run_id: str,
+    answer: Any = None,
+    *,
+    approval_id: str | None = None,
+    project_root: str | Path | None = None,
+    expected_pending: dict | None = None,
 ) -> None:
     from mars.control import read, edit
 
     path = _research_path(run_id, project_root)
     pending = read(path, "pending.json")
+    if expected_pending is not None and (pending != expected_pending or pending.get('id') != approval_id):
+        raise ApprovalConflict("确认节点版本已改变")
     if not pending or approval_id is not None and approval_id not in (pending['id'], pending.get('legacy_id')):
-        raise ValueError("确认节点已改变或不存在")
+        raise ApprovalConflict("确认节点已改变或不存在")
     answer = {"approve": True} if answer is None else answer
     _validate_approval(run_id, answer, project_root)
     from mars.gates import LEGACY, submit as submit_gate
@@ -1384,9 +1389,9 @@ def evaluate(
 def experiments(
     *, project_root: str | Path | None = None, limit: int = 500, offset: int = 0, **filters
 ) -> builtins.list[dict]:
-    from mars.store import Store
+    from mars.store import StoreReader
 
-    return Store(_scope(project_root).root).rows(limit=limit, offset=offset, **filters)
+    return StoreReader(_scope(project_root).root).rows(limit=limit, offset=offset, **filters)
 
 
 def experiment(id: str, *, project_root: str | Path | None = None) -> dict | None:
@@ -1415,9 +1420,9 @@ def archive(
     table: str, *, project_root: str | Path | None = None, limit: int = 500, offset: int = 0, **filters
 ) -> builtins.list[dict]:
     """Saved candidates, insights and model-call usage; no execution binding or model service needed."""
-    from mars.store import Store
+    from mars.store import StoreReader
 
-    return Store(_scope(project_root).root).rows(table, limit=limit, offset=offset, **filters)
+    return StoreReader(_scope(project_root).root).rows(table, limit=limit, offset=offset, **filters)
 
 
 def record_experiment(
@@ -1646,15 +1651,12 @@ def iteration_diff(
                 "truncated": len(patch) > max_patch_bytes,
             }
         )
-    result = {
+    return {
         "base_commit": base,
         "commit": commit,
         **{k: lineage[k] for k in ("parent_iteration", "parent_branch")},
         "files": files,
     }
-    if max_patch_bytes == 200_000:
-        cache.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
-    return result
 
 
 def active_jobs(
@@ -1671,8 +1673,7 @@ def active_jobs(
             job = json.loads(path.read_text(encoding="utf-8"))
         except (ValueError, OSError):  # finished between listing and reading
             continue
-        if not alive(job.get("pid", -1)):  # its process is gone: the registration is stale
-            path.unlink(missing_ok=True)
+        if not alive(job.get("pid", -1)):  # Ignore stale registrations without mutating the project.
             continue
         if run_id and job.get("run_id") != run_id:
             continue
@@ -1731,7 +1732,7 @@ def active_jobs(
 def codingagent_summary(
     run_id: str, route: str, iteration: int, *, project_root: str | Path | None = None
 ) -> dict[str, Any]:
-    """Read or cache coding turns, file changes, tool usage and permission denials."""
+    """Read archived coding turns or summarize the saved log in memory."""
     from mars.codingagent import summarize_log
 
     cache = _route_path(run_id, route, project_root) / f"i{iteration}" / "codingagent_summary.json"
@@ -1769,10 +1770,7 @@ def codingagent_summary(
         session["files_touched"] = [
             f[len(workdir) + 1 :] if f.startswith(workdir + "/") else f for f in session["files_touched"]
         ]
-    result = {"turns": turns, **session}
-    if log.exists():
-        cache.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
-    return result
+    return {"turns": turns, **session}
 
 
 def _record(run_id: str, route: str, iteration: int, project_root: str | Path | None = None) -> dict[str, Any]:

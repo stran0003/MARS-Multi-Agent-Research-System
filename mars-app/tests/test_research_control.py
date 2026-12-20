@@ -12,6 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from mars import api
+from mars.store import Store
 from mars_app import artifacts, core, main, projects
 from mars_app.launcher import validate_contract
 
@@ -61,7 +62,7 @@ def test_each_approval_node_is_visible_and_accepted_through_api(research_api, mo
 
 def test_all_intervention_routes_write_the_same_project_state(research_api):
     root, client = research_api
-    api.archive("candidates", project_root=root)
+    Store(root)  # Explicitly initialize the writable fixture before inserting a candidate.
     with sqlite3.connect(root / "runs/mars.db") as db:
         db.execute("INSERT INTO candidates (id,commit_hash,family,details) VALUES (?,?,?,?)",
                    ("measured", "c1", "A", json.dumps({"run": "research", "feasible": True})))

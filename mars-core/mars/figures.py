@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 
 from mars.project import Scope
-from mars.store import Store
+from mars.store import StoreReader
 from mars_memory.model import finite as _numeric
 
 TYPES = {'line', 'scatter', 'bar', 'heatmap', 'box', 'lineage'}
@@ -31,7 +31,7 @@ def source_label(source: dict, project_root) -> str:
         name = meta.get('label', key)
         dataset = source.get('filter', {}).get('dataset')
         return f'{name}({dataset})' if dataset else name
-    row = Store(project_root).rows(id=source['experiment'])
+    row = StoreReader(project_root).rows(id=source['experiment'])
     dataset = row[0]['dataset'] if row else ''
     return f"{source['experiment'][:8]} · {source['series']} ({dataset})"
 
@@ -62,7 +62,7 @@ def flatten(value: dict, prefix: str = '') -> dict:
 
 
 def table(project_root) -> list[dict]:
-    store, rows, offset = Store(project_root), [], 0
+    store, rows, offset = StoreReader(project_root), [], 0
     while True:
         page = store.rows(limit=10000, offset=offset)
         rows.extend(page)
@@ -447,7 +447,7 @@ def prepare(spec: dict, project_root) -> dict:
         rows = table(project_root)
         filters = spec['series'][0]['source'].get('filter', {})
         selected = {r['candidate_id'] for r in rows if _matches(r, filters)}
-        nodes = {r['id']: r for r in Store(project_root).rows('candidates', limit=10000)}
+        nodes = {r['id']: r for r in StoreReader(project_root).rows('candidates', limit=10000)}
         pending = list(selected)
         while pending:
             for parent in nodes.get(pending.pop(), {}).get('parents', []):

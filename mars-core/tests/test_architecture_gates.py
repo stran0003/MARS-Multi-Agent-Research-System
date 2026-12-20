@@ -9,7 +9,12 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
-ROOTS = (REPO / "mars-core/mars", REPO / "mars-core/mars_memory", REPO / "mars-app/server/mars_app")
+ROOTS = (
+    REPO / "mars-core/mars",
+    REPO / "mars-core/mars_memory",
+    REPO / "mars-app/server/mars_app",
+    REPO / "mars-app/server/mars_workbench",
+)
 BASELINE = tomllib.loads(Path(__file__).with_name("architecture_c1d9dee.toml").read_text(encoding="utf-8"))
 MAX_LINES = 400
 

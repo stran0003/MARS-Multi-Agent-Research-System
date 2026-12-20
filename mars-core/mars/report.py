@@ -225,7 +225,7 @@ def templates(project_root) -> list[dict]:
 def prepare(spec: dict, project_root) -> dict:
     import json
     from mars import figures
-    from mars.store import Store
+    from mars.store import StoreReader
     from mars.tools import validate_estimate
 
     if (
@@ -237,7 +237,7 @@ def prepare(spec: dict, project_root) -> dict:
         raise ValueError('报告需要标题和内容块')
     if any(not isinstance(block, dict) for block in spec['blocks']):
         raise ValueError('报告块必须是对象')
-    rows = {r['id']: r for r in Store(project_root).rows(limit=10000)}
+    rows = {r['id']: r for r in StoreReader(project_root).rows(limit=10000)}
     flat = {r['id']: r for r in figures.table(project_root)}
 
     def sources(ids):
@@ -394,11 +394,11 @@ def listing(project_root) -> list[dict]:
 
 
 def _snapshots(prepared, project_root):
-    from mars.store import Store
+    from mars.store import StoreReader
     from mars.project import Scope
     from mars.jobs import atomic_json
 
-    scope, store = Scope(project_root), Store(project_root)
+    scope, store = Scope(project_root), StoreReader(project_root)
     for source in {s['experiment']: s for block in prepared['blocks'] for s in block.get('sources', [])}.values():
         row = store.rows(id=source['experiment'])[0]
         path = scope.path(source['config'])

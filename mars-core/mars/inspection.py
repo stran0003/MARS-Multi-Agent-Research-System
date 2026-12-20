@@ -4,13 +4,12 @@ from __future__ import annotations
 
 import json
 import re
-import sqlite3
 from collections import Counter
 
 import yaml
 
 from mars.project import Scope
-from mars.store import JSON_FIELDS, records
+from mars.store import JSON_FIELDS, StoreReader, records
 
 SECTIONS = {
     'analysis': ('analysis.json',),
@@ -56,11 +55,10 @@ def display_names(root, text, context, known, candidates, *, max_reads=None):
     known = dict(known)
     ids = re.findall(r'(?<!\w)[a-f0-9]{32,64}(?!\w)', text)
     if ids:
-        from mars.store import Store
         from mars.materials import declaration
 
         datasets = {row['name']: row.get('label', row['name']) for row in declaration(root).get('datasets', [])}
-        store = Store(root)
+        store = StoreReader(root)
         for identifier in set(ids):
             found = store.rows(id=identifier)
             if found:
@@ -625,15 +623,11 @@ def _read(root, topic, *, object_id='', section='progress', path='', query='', c
             return project_results(scope.root, context)
         return declaration(root)
     if topic == 'experiments':
-        path = scope.path('runs/mars.db')
-        rows = []
-        if path.is_file():
-            with sqlite3.connect(path.as_uri() + '?mode=ro', uri=True) as db:
-                db.row_factory = sqlite3.Row
-                rows = [
-                    {key: json.loads(value) if key in JSON_FIELDS else value for key, value in dict(row).items()}
-                    for row in db.execute('SELECT * FROM experiments ORDER BY created, id')
-                ]
+        with StoreReader(root).connection() as db:
+            rows = [
+                {key: json.loads(value) if key in JSON_FIELDS else value for key, value in dict(row).items()}
+                for row in db.execute('SELECT * FROM experiments ORDER BY created, id')
+            ]
         if section == 'statistics':
             from mars.director import experiment_summary
             from mars.figures import table

@@ -36,6 +36,23 @@ npm ci
 
 `mars-core/tests/architecture_c1d9dee.toml` 分项列出上游已有的大文件、包入口、私有依赖与子包环。例外只覆盖列出的文件或依赖关系。重构消除旧问题时同步删除对应项，新增代码不扩充豁免。
 
+### mars_workbench 六边形分层与十项自动门禁
+
+工作台通过 `mars_workbench.bootstrap.create_v1_router` 在 `mars_app` 旁挂载 `/v1`，保留原有 `/api`。遵循 Cosmic Python 的依赖方向，`domain` 定义身份与模型，`ports` 定义三个协议，`application` 的命令只通过 `ExecutionPort` 执行，查询只依赖 `ResearchQueries` 与 `MemoryQueries`。HTTP 层校验输入并映射状态码，适配器封装项目登记、内核和旧产物，只有装配入口负责组合依赖。
+
+运行 `mars-core/tests/test_architecture_gates.py` 和 `mars-app/tests/test_workbench*.py` 检查以下十项。
+
+1. 所有工作台 Python 文件最多 400 行，子包顶层显式声明 `__all__`。
+2. 禁止跨模块私有符号导入和访问，禁止导入研究基准包，子包间不成环。
+3. 领域、端口与用例不依赖框架、内核或文件系统，端口签名不暴露物理资源。HTTP 层不读取文件。
+4. 仅 `adapters/legacy_artifacts*` 可解释旧研究目录和文件名，AST 与字符串扫描拦截泄漏。
+5. 通用平台只提供系统视图、文献、提案、进化树、调用轨迹和经验库。禁止课题硬编码及专用实验路由，校验完整路由表并用陌生项目验证六个视图。
+6. C1 验证全部 GET 与记忆筛查 POST 在无库、离线和只读回放时保持项目文件清单、哈希和修改时间。创建数据库、迁移与维护须有显式写入口。
+7. C2 与 W6 用项目、运行、轮次和来源标识隔离文献。轮次按数值排序，任务 ID 不充当运行 ID。
+8. W1 保留所有父边、跨路线关系、提案修订及预检修复。逐种子实测只在条件一致时计算差值。
+9. W2 区分缺失日志、损坏行和未写完的尾行，保留已完成调用与工具双向关联。条件筛查按预算组装，运行快照不回填当前经验。
+10. W5 从运行详情读取 `data.approval.id` 和信封 `revision`，审批提交 `approval_id`、`approve` 及 `revision`（也可用 `If-Match`）。版本缺失、过期或节点变化返回 409。内核 `approve_research` 支持可选的 `expected_pending`，写入前再次核对节点。
+
 ## 本地文件与清理
 
 Git 忽略各级 `runs/`、`local/` 和临时 `REPORT_*.md`。本机配置和需保留的临时报告分别放在 `local/` 和 `local/reports/`。清理演示或测试产物前，先确认它们属于本次运行、相关进程已停止且无需恢复，再按运行 ID 清理对应目录。保留其他运行、`runs/jobs/` 下仍需恢复的任务、研究检查点和实验记录。不要整目录清空 `runs/` 或 `local/`。

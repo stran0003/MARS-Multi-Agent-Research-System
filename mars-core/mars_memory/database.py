@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+import shutil
 import sqlite3
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from .model import DERIVATION_VERSION, SCHEMA_VERSION, card, digest, encode, english_card
 
@@ -61,19 +63,57 @@ CREATE TRIGGER IF NOT EXISTS immutable_annotation_delete BEFORE DELETE ON annota
 
 
 @contextmanager
-def connect(path, *, readonly=False):
-    if readonly:
-        db = sqlite3.connect(Path(path).as_uri() + '?mode=ro', uri=True, timeout=30)
+def _read_uri(path: Path):
+    """Isolate SQLite's shared-memory read marks from the archive being inspected."""
+    wal = path.with_name(path.name + '-wal')
+    if wal.is_symlink():
+        raise ValueError('不支持链接到其他文件的数据库日志')
+    for _ in range(4):
+        # mode=ro alone creates -wal and -shm even for an idle WAL-mode database.
+        try:
+            before = wal.stat()
+        except FileNotFoundError:
+            before = None
+        if before is None or before.st_size <= 32:
+            yield path.as_uri() + '?mode=ro&immutable=1'
+            return
+        # Immutable SQLite ignores pending WAL commits. Let SQLite replay them on a
+        # private copy, rebuilding its own index. Retry if a checkpoint raced the copy.
+        with TemporaryDirectory(prefix='mars-snapshot-') as folder:
+            copy = Path(folder) / path.name
+            original = path.stat()
+            shutil.copyfile(path, copy)
+            try:
+                shutil.copyfile(wal, copy.with_name(wal.name))
+                after = wal.stat()
+            except FileNotFoundError:
+                continue
+            if original.st_mtime_ns != path.stat().st_mtime_ns or (
+                before.st_ino,
+                before.st_size,
+                before.st_mtime_ns,
+            ) != (after.st_ino, after.st_size, after.st_mtime_ns):
+                continue
+            yield copy.as_uri() + '?mode=ro'
+            return
+    raise sqlite3.OperationalError('无法取得一致的实验库快照，请重试')
+
+
+@contextmanager
+def open_readonly(path: Path):
+    with _read_uri(path) as uri, closing(sqlite3.connect(uri, uri=True, timeout=30)) as db:
         db.execute('PRAGMA query_only=ON')
-        db.execute('BEGIN')
-    else:
-        db = sqlite3.connect(path, timeout=30)
-    db.row_factory = sqlite3.Row
-    try:
+        yield db
+
+
+@contextmanager
+def connect(path, *, readonly=False):
+    with open_readonly(Path(path)) if readonly else closing(sqlite3.connect(path, timeout=30)) as db:
+        if readonly:
+            db.execute('BEGIN')
+        db.row_factory = sqlite3.Row
         with db:
             yield db
-    finally:
-        db.close()
 
 
 def initialize(db):

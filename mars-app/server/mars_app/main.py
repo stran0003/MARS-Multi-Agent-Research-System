@@ -6,6 +6,7 @@ import asyncio
 import inspect
 import json
 import os
+import re
 import subprocess
 import sys
 from contextlib import asynccontextmanager
@@ -40,6 +41,7 @@ from mars_app import (
 from mars_app.launcher import Launcher
 from mars_app.settings import APP_ROOT, Settings
 from mars_app import presentation, onboarding_routes
+from mars_workbench.bootstrap import create_v1_router
 
 settings = Settings.from_env()
 launcher = Launcher(settings)
@@ -71,6 +73,7 @@ READ_POSTS = {
     '/api/figures/correlate',
     '/api/experiments/export',
     '/api/reports/prepare',
+    '/v1/projects/{pid}/memory/screen',
 }
 
 
@@ -118,9 +121,15 @@ async def project_scope(request: Request, call_next):
     ):
         return await call_next(request)
     pid = request.headers.get("x-mars-project") or request.query_params.get("project") or "current"
+    if v1 := re.fullmatch(r"/v1/projects/([^/]+)/(.+)", request.url.path):
+        if request.method == "POST" and "/v1/projects/{pid}/" + v1[2].rstrip("/") in READ_POSTS:
+            return await call_next(request)
+        pid = v1[1]
     try:
         project = await asyncio.to_thread(project_store.get, pid, include_activity=False)
     except (OSError, ValueError, yaml.YAMLError) as error:
+        if v1:  # Let the v1 boundary report the registry error in its own envelope.
+            return await call_next(request)
         return JSONResponse({"detail": str(error)}, status_code=400)
     token = projects.selected.set(project)
     try:
@@ -261,6 +270,7 @@ app.include_router(sysview.routes(
     lambda: models_config.config_path() or settings.core_root / "configs/models.yaml", _api, _hidden_runs,
 ))
 app.include_router(report_routes.routes(_api))
+app.include_router(create_v1_router(lambda: project_store, lambda root: _api_for(root), launcher))
 
 
 project_store.supports_projects = _core_supports_projects

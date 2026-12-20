@@ -1,9 +1,10 @@
-"""Test-only coding transport. It executes the loopback model's file edit in a real worktree."""
+"""Loopback transport for director requests and real edits in the toy coding worktree."""
+
 import json
 import os
-from pathlib import Path
 import sys
 import urllib.request
+from pathlib import Path
 
 
 def emit(value):
@@ -16,7 +17,11 @@ def turn(prompt):
     tools = [{'type': 'function', 'function': {'name': 'write_file', 'description': 'Edit model.py',
         'parameters': {'type': 'object', 'properties': {'path': {'type': 'string'}, 'content': {'type': 'string'}},
                        'required': ['path', 'content']}}}]
-    messages = [{'role': 'user', 'content': prompt + '\nCURRENT_FILE\n' + Path('model.py').read_text()}]
+    if Path('model.py').is_file():
+        prompt += '\nCURRENT_FILE\n' + Path('model.py').read_text()
+    else:
+        tools = []  # Director sessions have no coding worktree.
+    messages = [{'role': 'user', 'content': prompt}]
     for _ in range(2):
         request = urllib.request.Request(config['api']['baseUrl'] + '/chat/completions',
             data=json.dumps({'model': provider['defaultModelSelection']['modelId'], 'messages': messages,

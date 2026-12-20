@@ -78,6 +78,7 @@ class ResearchPeer(Upstream):
             one_sentence=title,
             mechanism_hypothesis=title,
             implementation_spec='COMPACT_MAP' if compact else 'FULL_MAP',
+            config_change=None,
             diagnostics=[],
             training_overrides={},
             evidence=[{'id': 'E00', 'how_used': 'Feature count'}, {'id': knowledge, 'how_used': 'Project interface'}],
@@ -133,7 +134,9 @@ class ResearchPeer(Upstream):
                 ],
             )
         elif title == 'NextChange':
-            value.update(summary='Retain measured features', implementation_spec='KEEP_MAP', diagnostics=[])
+            value.update(
+                summary='Retain measured features', implementation_spec='KEEP_MAP', config_change=None, diagnostics=[]
+            )
         elif title == 'InsightOperations':
             evidence = re.search(r'"experiment": "([a-f0-9]+)"', prompt)[1]
             value['operations'] = [
@@ -176,7 +179,7 @@ class ResearchPeer(Upstream):
                 self.edits += 1
                 scale = 1 + self.edits * 1e-7
             # Distinct, near-equal fitted features let integration tests spend their declared evaluation budget.
-            code = re.sub(r'^FEATURE_SCALE = [^\n]+', f'FEATURE_SCALE = {scale!r}', code, count=1, flags=re.M)
+            code = re.sub(r'^FEATURE_SCALE = [^\n]+', f'FEATURE_SCALE = {scale!r}', code, count=1, flags=re.MULTILINE)
             message.update(
                 content='',
                 tool_calls=[

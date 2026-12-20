@@ -10,8 +10,7 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
 
-from mars import step1
-from mars import gates
+from mars import gates, step1
 from mars.archive import Archive
 from mars.control import ResearchStopped, StageBudgetExhausted, approval, read
 from mars.objectives import numeric
@@ -20,7 +19,7 @@ from mars.recovery import attempt, degraded
 from mars.report import write_report
 from mars.run import Run
 from mars.step2 import Evolver
-from mars.strategy import task_type, policy
+from mars.strategy import policy, task_type
 
 
 class State(TypedDict, total=False):
@@ -88,7 +87,7 @@ def guarded(function):
                     timing.pop('finished_at', None)
             result = attempt(run, phase, lambda: function(state, config, run))
             llm = getattr(run, 'llm', None)
-            if hasattr(llm, 'raise_if_account_error'):
+            if llm is not None and hasattr(llm, 'raise_if_account_error'):
                 llm.raise_if_account_error()
             return result
         except ResearchStopped as error:
@@ -99,7 +98,7 @@ def guarded(function):
             return {"stop_reason": str(error)}
         except Exception as error:
             llm = getattr(run, 'llm', None)
-            if hasattr(llm, '_fail_configuration'):
+            if llm is not None and hasattr(llm, '_fail_configuration'):
                 llm._fail_configuration(getattr(error, 'role', 'strong'), error)
             raise
         finally:
@@ -461,6 +460,10 @@ def after_verify(state):
     )
 
 
+def _terminal_statuses(continuous):
+    return {"refuted", "success", "stopped"} if continuous else {"refuted"}
+
+
 @guarded
 def node_summary(state, config, run):
     evolver = Evolver(run)
@@ -488,7 +491,8 @@ def node_summary(state, config, run):
         'measured_round': measured,
         "stagnant": (0 if advanced else state.get("stagnant", 0) + 1) if measured else state.get('stagnant', 0),
     }
-    if any(f.get("success") for f in state["routes"]):
+    continuous = policy(run)['continuous_evolution'] and not evolver.direct_training
+    if not continuous and any(f.get("success") for f in state["routes"]):
         result["stop_reason"] = "training_target" if evolver.direct_training else "expected_confirmed"
     else:
         run.budget.check()
@@ -499,10 +503,13 @@ def node_summary(state, config, run):
             result["stop_reason"] = "budget:rounds"
         if (
             state["routes"]
-            and all(f["status"] == "refuted" for f in state["routes"])
+            and {f["status"] for f in state["routes"]} <= _terminal_statuses(continuous)
             and len(state["routes"]) >= int(limits.get("max_families", 8))
         ):
             result["stop_reason"] = "budget:families"
+        elif continuous and state.get("mode") == "refine" and "stop_reason" not in result:
+            # Refine stays on the supplied proposal instead of requesting new families.
+            result["routes"] = [{**f, "status": "active"} if f["status"] == "success" else f for f in state["routes"]]
     return result
 
 
@@ -521,9 +528,14 @@ def after_evolve(state: State, config: RunnableConfig) -> str:
         and len(routes) < int(run.contract["budget"].get("max_families", 8))
     ):
         return "restart"
-    if routes and all(f["status"] == "refuted" for f in routes):
+    continuous = policy(run)['continuous_evolution']
+    terminal = _terminal_statuses(continuous)
+    statuses = {f["status"] for f in routes}
+    if statuses and statuses <= terminal:
         return "finish" if state.get("mode") == "refine" else "restart"
-    if routes and all(f["status"] == "paused" for f in routes):
+    if continuous:
+        statuses -= terminal
+    if statuses == {"paused"}:
         return "wait"
     return "evolve"
 
@@ -740,6 +752,7 @@ def node_finish(state, config, run):
             settle(run, route, best)
     run.save("result.json", {**summary, "stop_reason": state.get("stop_reason", "user")})
     import time
+
     from mars.control import edit
 
     with edit(run.run_dir, 'timing.json') as timing:

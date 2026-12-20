@@ -190,7 +190,7 @@ def binding_id(binding: dict[str, Any], root: str | Path) -> str:
     return digest(rebase(value, str(root), '<project>'))[:20]
 
 
-def project_id(scope: "Scope", create: bool = False) -> str | None:
+def project_id(scope: Scope, create: bool = False) -> str | None:
     """Stable id stored inside the project (.mars/project_id); travels with the folder."""
     path = scope.path(".mars/project_id")
     if path.is_file():
@@ -206,7 +206,7 @@ def project_id(scope: "Scope", create: bool = False) -> str | None:
 
 def git_read(repo: Path, *args: str) -> str:
     result = subprocess.run(
-        ["git", "-C", str(repo), *args], capture_output=True, text=True, encoding="utf-8", timeout=30
+        ["git", "-C", str(repo), *args], capture_output=True, text=True, encoding="utf-8", timeout=30, check=False
     )
     if result.returncode:
         raise ValueError(f"无法读取绑定代码版本：{result.stderr.strip()[:300]}")
@@ -247,17 +247,19 @@ class Scope:
     project_root: Path | None = None
 
     def __post_init__(self) -> None:
-        if self.project_root is None:
+        root = self.project_root
+        if root is None:
             default = os.environ.get("MARS_DEFAULT_PROJECT")
             if not default:
                 raise ValueError("未指定项目：请传入 project_root（--project），或设置 MARS_DEFAULT_PROJECT")
-            object.__setattr__(self, "project_root", default)
-        object.__setattr__(self, "project_root", Path(self.project_root).expanduser().resolve())
+            root = Path(default)
+        object.__setattr__(self, "project_root", Path(root).expanduser().resolve())
         for name in ("runs", "workspace", ".mars"):
             self.path(name)
 
     @property
     def root(self) -> Path:
+        assert self.project_root is not None
         return self.project_root
 
     def path(self, name: str) -> Path:
@@ -394,7 +396,7 @@ class ExecutionContext:
     @classmethod
     def restore(
         cls, scope: Scope, path: Path, validate: bool = False, environment: str | None = None
-    ) -> "ExecutionContext":
+    ) -> ExecutionContext:
         data = json.loads(path.read_text(encoding="utf-8"))
         recorded = data.get("project_root")
         if data.get("snapshot_version") != 2 or not recorded:
@@ -481,7 +483,7 @@ def inspect(project_root: str | Path, *, metadata_only=False) -> tuple[dict[str,
         require("repo.path", bool(repo.get("path")), "缺少 repo.path：请绑定只读来源仓库")
         source = resolve_path(repo["path"], scope.root)
         if not (source / ".git").exists() and subprocess.run(
-            ["git", "-C", str(source), "rev-parse", "--show-toplevel"], capture_output=True, text=True
+            ["git", "-C", str(source), "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=False
         ).stdout.strip() != str(source):
             raise ValueError(
                 "来源代码尚无初始版本；请运行 mars --project " + shlex.quote(str(scope.root)) + " project prepare"
@@ -553,8 +555,9 @@ def inspect(project_root: str | Path, *, metadata_only=False) -> tuple[dict[str,
             "repo.setup_patch", setup_patch is None or setup_patch.is_file(), f"repo.setup_patch 不存在：{setup_patch}"
         )
 
-        datasets, data_hashes = {}, {}
-        from mars.datasets import effective, validate_rules, defaults
+        datasets = {}
+        data_hashes: dict[str, str | None] = {}
+        from mars.datasets import defaults, effective, validate_rules
 
         validate_rules(spec)
         rows = spec.get("datasets", [])
@@ -592,7 +595,7 @@ def inspect(project_root: str | Path, *, metadata_only=False) -> tuple[dict[str,
             datasets[name] = {
                 "data": str(data),
                 "config": str(row.get("config") or ""),
-                **{k: row[k] for k in ('label', 'tags') if k in row},
+                **{k: row[k] for k in ('label', 'tags', 'private', 'holdout') if k in row},
                 **({'location': 'remote'} if row.get('location') == 'remote' else {}),
             }
             if row.get("version") is not None:
@@ -630,8 +633,8 @@ def inspect(project_root: str | Path, *, metadata_only=False) -> tuple[dict[str,
         require("metrics.primary", metrics.get("primary") in fields, "metrics.primary 必须是 metrics.fields 中的指标")
         checks_cfg = _commands("checks", spec.get("checks"), require)
         diagnostics = _commands("diagnostics", spec.get("diagnostics"), require)
-        from mars.tools import project_tools
         from mars.mcp_tools import server_specs
+        from mars.tools import project_tools
 
         project_tools(spec.get('tools', []))
         server_specs(spec.get('mcp_servers', {}))
@@ -668,7 +671,8 @@ def inspect(project_root: str | Path, *, metadata_only=False) -> tuple[dict[str,
             "项目声明不能包含模型或 SSH 凭据，请移到本机配置",
         )
 
-        from mars.materials import documents as material_documents, listing as material_listing
+        from mars.materials import documents as material_documents
+        from mars.materials import listing as material_listing
 
         documents = material_documents(scope.root, spec)
         unselected_materials = {
@@ -855,7 +859,7 @@ def inspect(project_root: str | Path, *, metadata_only=False) -> tuple[dict[str,
 def resolve(project_root: str | Path, environment: str | None = None) -> ExecutionContext:
     report, ctx = inspect(project_root)
     selected = environment or (ctx.environment if ctx else "local")
-    if selected not in ("local", "remote") or not report["ready"].get(selected):
+    if ctx is None or selected not in ("local", "remote") or not report["ready"].get(selected):
         errors = [c["message"] for c in report["checks"] if c["status"] == "fail" and selected in c["required_for"]]
         raise ValueError("项目不能执行：" + "；".join(errors or ["执行环境必须是 local 或 remote"]))
     return ExecutionContext(ctx.scope, ctx.binding, selected)
@@ -865,6 +869,7 @@ def prepare_source(project_root) -> None:
     """Version an unversioned source copy inside the project; the original folder stays read-only."""
     import shutil
     import tempfile
+
     from mars.jobs import control
 
     scope = Scope(Path(project_root))
@@ -912,7 +917,7 @@ def prepare_source(project_root) -> None:
                     "Initial source snapshot",
                 ),
             ):
-                result = subprocess.run(["git", "-C", str(staging), *args], capture_output=True, text=True)
+                result = subprocess.run(["git", "-C", str(staging), *args], capture_output=True, text=True, check=False)
                 if result.returncode:
                     raise ValueError("初始版本创建失败：" + result.stderr.strip()[-500:])
             staging.replace(target)
@@ -936,7 +941,7 @@ def prepare_run(
         raise ValueError("项目不能执行：缺少项目声明 .mars/project.yaml")
     contract = yaml.safe_load(task_path.read_text(encoding="utf-8"))
     if not isinstance(contract, dict):
-        raise ValueError("研究约定必须是 YAML 映射")
+        raise ValueError("研究约定必须是 YAML 映射")  # noqa: TRY004 - invalid file contents
     project = yaml.safe_load(scope.path('.mars/project.yaml').read_text(encoding='utf-8'))
     from mars.contract_policy import conflicts, verify_inheritance
 
@@ -1016,8 +1021,8 @@ def prepare_run(
     for gate in targets.get("checks") or []:
         if gate.get("check") not in cfg["checks"]:
             raise ValueError(f"targets.checks 的检查 {gate.get('check')} 未在项目 checks 中声明")
-    from mars.objectives import validate as validate_targets
     from mars.control import validate as validate_controls
+    from mars.objectives import validate as validate_targets
 
     validate_targets(targets, cfg)
     validate_controls(contract)
@@ -1051,9 +1056,8 @@ def prepare_run(
     (run_dir / "contract.yaml").write_text(
         yaml.safe_dump(contract, allow_unicode=True, sort_keys=False), encoding="utf-8"
     )
-    from mars.jobs import atomic_json
-
     from mars.gates import freeze as freeze_gates
+    from mars.jobs import atomic_json
 
     freeze_gates(run_dir, contract)
     atomic_json(run_dir / 'protected_files.json', {'project_root': str(scope.root), 'files': protected})
@@ -1100,8 +1104,11 @@ def research_settings(contract: dict, project: dict) -> dict:
         if type(value.get('external_research', True)) is not bool:
             raise ValueError('external_research 必须是布尔值')
     from mars_memory.components import validate_settings
-    from mars.strategy import validate as validate_strategy, preapproval_coding
-    from mars.gates import validate as validate_gates, resolve as gate_config
+
+    from mars.gates import resolve as gate_config
+    from mars.gates import validate as validate_gates
+    from mars.strategy import preapproval_coding
+    from mars.strategy import validate as validate_strategy
 
     validate_gates(contract)
     validate_settings(contract.get('memory', {}))

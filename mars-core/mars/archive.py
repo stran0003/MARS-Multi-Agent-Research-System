@@ -9,6 +9,7 @@ from itertools import combinations
 
 from mars.objectives import numeric
 from mars.store import Store
+from mars.strategy import policy
 
 
 def dominates(left: list, right: list) -> bool:
@@ -54,7 +55,7 @@ def select(candidates: list[dict], baseline: dict, families: list[dict], count: 
         for rank, layer in enumerate(ranked, 1)
         for c in layer
     }
-    selected = []
+    selected: list[dict] = []
     for _ in range(count):
         unused = [c for c in pool if c["id"] not in {s["id"] for s in selected}] or pool
         choices = unused
@@ -126,27 +127,36 @@ def correlation(families: list[dict], candidates: list[dict]) -> dict | None:
     return {"spearman": rho, "samples": len(samples)}
 
 
+def _verified(candidate: dict) -> bool:
+    return candidate.get("stage") in ("verify", "confirm") and bool(candidate["details"].get("feasible"))
+
+
 class Archive:
     def __init__(self, run):
         self.run = run
         self.store = Store(run.kernel.scope.root)
 
     def candidates(self) -> list[dict]:
-        rows, offset = [], 0
+        rows: list[dict] = []
+        offset = 0
         while batch := self.store.rows("candidates", limit=10000, offset=offset):
             rows.extend(c for c in batch if c["details"].get("run") == self.run.run_dir.name)
             offset += len(batch)
         return rows
 
+    def parent_pool(self, candidates: list[dict]) -> list[dict]:
+        if policy(self.run)['verify_only_frontier']:
+            return [c for c in candidates if _verified(c)]
+        return candidates
+
     def summary(self, families: list[dict] | None = None) -> dict:
         candidates = self.candidates()
-        front = next(iter(layers(candidates)), [])
+        front = next(iter(layers(self.parent_pool(candidates))), [])
         ids = {c["id"] for c in front}
         for candidate in candidates:
             candidate["frontier"] = int(candidate["id"] in ids)
             self.store.record_candidate(candidate["id"], frontier=candidate["frontier"])
-        measured = [c for c in candidates if c.get("stage") in ("verify", "confirm") and c["details"].get("feasible")]
-        levels = [c["details"].get("level") for c in measured]
+        levels = [c["details"].get("level") for c in candidates if _verified(c)]
         level = next((level for level in ("expected", "acceptable") if level in levels), "not_reached")
         failed = sorted(
             (

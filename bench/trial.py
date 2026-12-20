@@ -2,34 +2,31 @@
 from __future__ import annotations
 
 import asyncio
-from contextlib import ExitStack, contextmanager
 import copy
 import json
 import os
-from pathlib import Path
 import re
 import shlex
 import statistics
 import subprocess
 import sys
 import time
+from contextlib import ExitStack, contextmanager
+from pathlib import Path
 from unittest.mock import patch
 
 import yaml
-
-from mars import api
+from context_ablation import run_group
 from mars.archive import Archive
 from mars.cli import _invoke
 from mars.coder import open_agent
-from mars.codingagent import PermissionPolicy
 from mars.control import ResearchStopped
 from mars.gateway import LocalGateway
 from mars.project import fill
 from mars.run import Run
-from mars.step2 import ALLOWED_COMMANDS, Evolver
+from mars.step2 import Evolver
 from mars.store import Store
 from mars.workspace import git, worse_by
-from context_ablation import run_group
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -77,11 +74,8 @@ async def single_coder(run):
     evolver.baseline('screen')
     workdir = kernel.create_candidate('solo', 'mars/base')
     runtime = run.path('single-coder/runtime')
-    python = kernel.cfg['python']
     quote = subprocess.list2cmdline if os.name == 'nt' else shlex.join
-    data_roots = [Path(v['data']) if Path(v['data']).is_dir() else Path(v['data']).parent for v in kernel.cfg['datasets'].values()]
-    policy = PermissionPolicy([workdir, runtime, kernel.pack, Path(python).parents[1], *data_roots],
-                              ALLOWED_COMMANDS + [python + ' ', quote([python]) + ' '])
+    policy = evolver.coding_policy(workdir, runtime)
     route = {'id': 'SOLO'}
     run.llm.context_run = None
     with LocalGateway(run.llm, 'coder', runtime / 'gateway') as gateway:

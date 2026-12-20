@@ -2,13 +2,10 @@
 
 from __future__ import annotations
 
-from mars.model_errors import raise_configuration
-
 import asyncio
-from contextlib import suppress, nullcontext
+import copy
 import json
 import os
-import copy
 import random
 import shlex
 import shutil
@@ -16,34 +13,36 @@ import statistics
 import subprocess
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext, suppress
 from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import ConfigDict, Field, create_model
 
+from mars import gates as review_gates
+from mars.archive import Archive, merge_pair, select
+from mars.coder import TurnResult, open_agent
+from mars.codingagent import PermissionPolicy
+from mars.config_edit import InvalidConfigChange
+from mars.config_edit import apply as apply_config
+from mars.config_edit import identity as task_identity
+from mars.config_edit import plan as config_plan
+from mars.config_edit import verify as verify_config
 from mars.context import structured
+from mars.control import Budget, ResearchStopped, notes, read
 from mars.gateway import LocalGateway
-from mars.workspace import EvalJob, git, running_job, worse_by
+from mars.model_errors import raise_configuration
+from mars.objectives import assess, check_gates, numeric
+from mars.objectives import field as field  # noqa: PLC0414 - public re-export for existing callers
+from mars.objectives import gates as contract_gates
+from mars.recovery import attempt, degraded, optional
 from mars.run import Run, render
 from mars.schemas import Decision, NextChange, Proposal, Suggestion
-from mars.archive import Archive, merge_pair, select
-from mars.control import Budget, ResearchStopped, notes, read
-from mars.objectives import assess, check_gates, gates as contract_gates, numeric
-from mars.objectives import field as field
-from mars.codingagent import PermissionPolicy
-from mars.coder import open_agent, TurnResult
-from mars.recovery import attempt, degraded, optional
-from mars.config_edit import (
-    InvalidConfigChange,
-    apply as apply_config,
-    identity as task_identity,
-    plan as config_plan,
-    verify as verify_config,
-)
-from mars.strategy import policy, protocol, seed as trajectory_seed, confirmation_seeds, task_type
-from mars import gates as review_gates
+from mars.strategy import confirmation_seeds, policy, protocol, task_type
+from mars.strategy import seed as trajectory_seed
+from mars.workspace import EvalJob, git, running_job, worse_by
 
 ALLOWED_COMMANDS = [
     "python ",
@@ -80,9 +79,10 @@ class Evolver:
         }
         from mars.holdout import datasets as holdout_datasets
 
-        private = set(holdout_datasets(run))
+        self.holdout_datasets = set(holdout_datasets(run))
         self.stage_datasets = {
-            stage: [name for name in names if name not in private] for stage, names in self.stage_datasets.items()
+            stage: [name for name in names if name not in self.holdout_datasets]
+            for stage, names in self.stage_datasets.items()
         }
         self.datasets = list(dict.fromkeys([*self.stage_datasets['screen'], *self.stage_datasets['verify']]))
         if not self.datasets:
@@ -95,7 +95,7 @@ class Evolver:
         self.archive = Archive(run)
         self.policy = policy(run)
         # A contract with reserved holdout data keeps its independent final-verification protocol.
-        self.direct_training = 'training_loop' in self.kernel.cfg['evaluate'] and not private
+        self.direct_training = 'training_loop' in self.kernel.cfg['evaluate'] and not self.holdout_datasets
         self.training_protocol = protocol(run)
         from mars.pipeline import preparation_slots
 
@@ -186,8 +186,9 @@ class Evolver:
                     },
                 )
         else:
-            from mars.validation import margin
             from mars_memory.capture import baseline_summary
+
+            from mars.validation import margin
 
             v = self.budget["verify"]
             seeds = v.get('baseline_seeds', [v['seed']]) if self.policy['adaptive_seeds'] else [v['seed']]
@@ -240,6 +241,37 @@ class Evolver:
             "stage": stage,
         }
 
+    def coding_policy(self, workdir: Path, runtime: Path) -> PermissionPolicy:
+        from mars.datasets import select
+
+        cfg = self.kernel.cfg
+        python = cfg["python"]
+        quote = subprocess.list2cmdline if os.name == "nt" else shlex.join
+        roots = [workdir, runtime, self.kernel.pack, Path(python).parents[1]]
+        if not (self.run.contract.get('execution') or {}).get('isolate_data'):
+            rows = [{'name': name, **spec} for name, spec in cfg['datasets'].items()]
+            reserved = set(select(rows, (self.budget.get('holdout') or {}).get('datasets', [])))
+            public, private = [], set()
+            for row in rows:
+                if row.get('location') == 'remote':
+                    continue
+                data = Path(row['data']).resolve()
+                root = data if data.is_dir() else data.parent
+                if (
+                    row.get('private')
+                    or row.get('holdout')
+                    or 'holdout' in row.get('tags', [])
+                    or row['name'] in reserved
+                ):
+                    private.add(root)
+                else:
+                    public.append(root)
+            # A public dataset may share or contain a reserved directory.
+            roots.extend(
+                root for root in public if not any(p.is_relative_to(root) or root.is_relative_to(p) for p in private)
+            )
+        return PermissionPolicy(roots, ALLOWED_COMMANDS + [python + " ", quote([python]) + " "])
+
     def _implement(
         self, route: dict[str, Any], workdir: Path, task: dict[str, Any], tag: str, runtime: Path | None = None
     ) -> dict[str, Any]:
@@ -249,8 +281,6 @@ class Evolver:
 
         skill_entries = coding_entries(self.kernel.scope.root, self.run.contract.get('skills', []), runtime)
         cfg = self.kernel.cfg
-        python = cfg["python"]
-        quote = subprocess.list2cmdline if os.name == "nt" else shlex.join
         corrections = self._pending_notes(route)['pending']
         notes_for_coder = [
             note['text']
@@ -286,7 +316,8 @@ class Evolver:
             config_keys=cfg["editable_config_keys"],
             domain_rules=cfg["prompts"].get("implement") or "（项目未提供编码规则）",
         )
-        from mars_memory.workflow import options as memory_options, transfer
+        from mars_memory.workflow import options as memory_options
+        from mars_memory.workflow import transfer
 
         task_ref, _ = transfer(self.run, 'coding_task', task)
         prompt += '\n' + json.dumps(task_ref, ensure_ascii=False)
@@ -294,15 +325,7 @@ class Evolver:
             prompt += '\n# 指定技能\n' + '\n'.join(entry.full for entry in skill_entries)
         if self.run.llm.profile("strong")["tier"] == "weak":
             prompt += "\n当前使用弱档模型。只执行给定改动、诊断和评测，不得自主发起寻优任务。"
-        data_roots = [
-            Path(spec["data"]) if Path(spec["data"]).is_dir() else Path(spec["data"]).parent
-            for spec in cfg["datasets"].values()
-            if spec.get('location') != 'remote'
-        ]
-        policy = PermissionPolicy(
-            [workdir, runtime, self.kernel.pack, Path(python).parents[1], *data_roots],
-            ALLOWED_COMMANDS + [python + " ", quote([python]) + " "],
-        )  # the project's python
+        policy = self.coding_policy(workdir, runtime)
         turns: list[dict[str, Any]] = []
 
         async def session_loop() -> dict | None:
@@ -386,11 +409,11 @@ class Evolver:
                                 cfg['editable_files'],
                                 timeout=60 * float(self.budget['codingagent_minutes']),
                             )
-                        except (ConnectionError, TimeoutError, OSError) as error:
-                            if isinstance(error, ModelStopped):
+                        except (ConnectionError, TimeoutError, OSError) as exc:
+                            if isinstance(exc, ModelStopped):
                                 raise
                             result = TurnResult(
-                                'error', [], '', {}, '', asyncio.get_running_loop().time() - started, str(error)
+                                'error', [], '', {}, '', asyncio.get_running_loop().time() - started, str(exc)
                             )
                         finally:
                             await session.close()
@@ -507,7 +530,7 @@ class Evolver:
                             self.run.llm._waiting_state(False, 'coder', 'coding_service')
                             waiting = False
                         if accepted:
-                            return
+                            return None
                         message = (
                             prompt
                             + '\n'
@@ -530,6 +553,7 @@ class Evolver:
                             resumed=not self.run.llm.stop_event.is_set() and self.run.llm._configuration_error is None,
                         )
                     self.run.llm._local.recovery_deadline = deadline
+            return None
 
         from mars.activity import action
 
@@ -949,9 +973,9 @@ class Evolver:
                     'gates': pre_gates,
                     'passed': bool(pre['ok'] and all(g['ok'] for g in pre_gates)),
                 }
-            first = next(iter(preliminary.values()))
+            preliminary_result = next(iter(preliminary.values()))
             evidence['prequick'] = {
-                **first,
+                **preliminary_result,
                 'datasets': preliminary,
                 'passed': all(r['passed'] for r in preliminary.values()),
             }
@@ -970,7 +994,7 @@ class Evolver:
             self.kernel.scope.root,
             'screening',
             settings=self.run.contract.get('memory', {}),
-            condition_fingerprint=next(iter(screen_base.values()), {}).get('condition_fingerprint', ''),
+            condition_fingerprint=next((row.get('condition_fingerprint', '') for row in screen_base.values()), ''),
             **memory_options(route.get('proposal', {})),
         )
         results = self.ledger.evaluate_many(
@@ -1036,7 +1060,7 @@ class Evolver:
             self.run,
             f'step2.plots.{route["id"]}.{tag}',
             lambda: self._keep_plots(route["id"], tag, evidence),
-            lambda: {},
+            dict,
             '图片归档未完成，保留实测结果继续',
         )
         return evidence
@@ -1073,7 +1097,7 @@ class Evolver:
             self.kernel.scope.root,
             'validation',
             settings=self.run.contract.get('memory', {}),
-            condition_fingerprint=next(iter(base.values()), {}).get('condition_fingerprint', ''),
+            condition_fingerprint=next((row.get('condition_fingerprint', '') for row in base.values()), ''),
             components=(label or {}).get('memory_components', []),
         )
         self.run.save(
@@ -1228,7 +1252,7 @@ class Evolver:
             from mars.training_loop import coding_task
 
             return coding_task(route)
-        from mars.blocks import declarations, guidance, choose
+        from mars.blocks import choose, declarations, guidance
         from mars.schemas import ChangeOptions
 
         if 'gate_rework_task' in route:
@@ -1295,12 +1319,14 @@ class Evolver:
             and not declarations(self.run)
         ):
             return {**last["decision"]["next_change"], "kind": "evolve"}
-        from mars_memory.workflow import transfer, options as memory_options
+        from mars_memory.workflow import options as memory_options
+        from mars_memory.workflow import transfer
 
         proposal_ref, proposal_entry = transfer(self.run, "proposal", p)
         inspiration_entries = []
         if self.policy['evidence_tables']:
             from mars_memory.evidence import inspiration
+
             from mars.context import Entry
 
             material = inspiration(
@@ -1363,8 +1389,8 @@ class Evolver:
         return {**(choose(self.run, route, change) if block_mode else change.model_dump()), "kind": "evolve"}
 
     def prepare(self, route, tag, name):
-        from mars.pipeline import preparation_slots
         from mars.jobs import control
+        from mars.pipeline import preparation_slots
 
         directory = self.run.path(f"step2/{route['id']}/{tag}/prepare.lock").parent
         with control(directory), preparation_slots(self.run):
@@ -1783,7 +1809,7 @@ class Evolver:
                 self.run.save(f"step2/{route['id']}/{tag}/record.json", record)
             from mars.holdout import evaluate as final_holdout
 
-            if 'holdout' not in evidence:
+            if not self.policy['defer_holdout'] and 'holdout' not in evidence:
                 held = final_holdout(self, route, record)
                 if held is not None:
                     evidence['holdout'] = held
@@ -1829,13 +1855,12 @@ class Evolver:
             self.run,
             f'step2.plots.{route["id"]}.{tag}',
             lambda: self._keep_plots(route["id"], tag, evidence),
-            lambda: {},
+            dict,
             '图片归档未完成，保留实测结果继续',
         )
-        from mars.holdout import datasets as private_datasets
-
         holdout_pending = bool(
-            private_datasets(self.run)
+            self.holdout_datasets
+            and not self._holdout_deferred(evidence)
             and evidence.get('confirm', {}).get('passed')
             and not evidence.get('holdout', {}).get('complete')
         )
@@ -1899,6 +1924,9 @@ class Evolver:
             verify=evidence.get("verify", {}).get("passed"),
         )
 
+    def _holdout_deferred(self, evidence: dict) -> bool:
+        return self.policy['defer_holdout'] and 'holdout' not in evidence
+
     def archive_record(self, route: dict, record: dict) -> None:
         if record.get('duplicate_of'):
             record['result_level'] = 'not_reached'
@@ -1928,14 +1956,14 @@ class Evolver:
             baseline = e.get('training_baseline', {})
         confirmed = data.get("assessment") if stage == "confirm" else None
         assessment = confirmed or assess(self.targets, self.metrics, measured, e.get("checks", {}), baseline)
-        from mars.holdout import datasets as private_datasets
-
         if (
-            private_datasets(self.run)
+            self.holdout_datasets
             and e.get('confirm', {}).get('passed')
             and e.get('holdout', {}).get('passed') is not True
         ):
-            assessment = {**assessment, 'feasible': False, 'level': 'not_reached'}
+            # Deferred confirmations can guide search, but have no final holdout verdict.
+            feasible = self._holdout_deferred(e) and assessment.get('feasible', False)
+            assessment = {**assessment, 'feasible': feasible, 'level': 'not_reached'}
         if not e.get("screen") or not record["implementation"]["ok"]:
             assessment = {**assessment, "feasible": False, "vector": []}
         if (
@@ -2034,6 +2062,7 @@ class Evolver:
         diagnostic_entries = []
         if self.policy['evidence_tables']:
             from mars_memory.evidence import inspiration
+
             from mars.context import Entry
 
             material = inspiration(
@@ -2122,7 +2151,7 @@ class Evolver:
                 if not decision.get('conclusion'):
                     decision['conclusion'] = {
                         'category': {'promote': 'supported', 'refuted': 'refuted'}.get(
-                            decision.get('verdict'), 'inconclusive'
+                            decision.get('verdict', ''), 'inconclusive'
                         ),
                         'text': str(decision.get('mechanism_assessment') or decision.get('rationale') or '')[:80],
                         'scope': conclusion_scope,
@@ -2336,17 +2365,19 @@ class Evolver:
         ).model_dump()
 
     def _update_route(self, route: dict[str, Any], record: dict[str, Any]) -> None:
-        from mars.holdout import datasets as private_datasets
-
         if self.direct_training:
             if record['decision'].get('verdict') == 'stop':
                 route.update(status='success', success=record)
             return
         if (
-            private_datasets(self.run)
+            self.holdout_datasets
             and record['evidence'].get('confirm', {}).get('passed')
             and record['evidence'].get('holdout', {}).get('passed') is not True
         ):
+            if self._holdout_deferred(record['evidence']):
+                if task_type(self.run) == 'configuration':
+                    route['status'] = 'refuted'
+                return
             route['status'] = (
                 'budget_exhausted' if record['evidence'].get('stop_reason', '').startswith('budget:') else 'stopped'
             )
@@ -2420,7 +2451,7 @@ class Evolver:
                 proposal = optional(
                     self.run,
                     f'step2.user_proposal.{identity}',
-                    lambda: structured(
+                    lambda request=request, identity=identity: structured(
                         self.run,
                         "strong",
                         [{"role": "user", "content": "将用户方案结构化，保持研究约定。\n" + request["text"]}],
@@ -2466,6 +2497,8 @@ class Evolver:
         else:
             self.ledger.check()
             candidates = self.archive.candidates()
+            counts = Counter(c["family"] for c in candidates)
+            candidates = self.archive.parent_pool(candidates)
             baseline_id = "baseline:" + git(self.kernel.base, "rev-parse", "mars/base")
             base_metrics = self.baseline("screen")
             base_assessment = assess(
@@ -2483,7 +2516,8 @@ class Evolver:
             pair = merge_pair([{**baseline, "details": base_assessment}, *candidates], self.margins())
             forced = controls.get("continue", [])
             consumed = set(controls.get("continued", []))
-            forced = [c for c in forced if c["request"] not in consumed]
+            eligible_ids = {c["id"] for c in candidates}
+            forced = [c for c in forced if c["request"] not in consumed and c["candidate"] in eligible_ids]
             if forced:
                 chosen = next(c for c in candidates if c["id"] == forced[0]["candidate"])
                 parents = [
@@ -2509,7 +2543,6 @@ class Evolver:
                     ),
                 ]
             schedule = []
-            counts = Counter(c["family"] for c in candidates)
             family_rng = random.Random(f"{self.run.run_dir.name}:{number}:family")
             for i, parent in enumerate(parents):
                 family = next((f for f in active if f["id"] == parent["family"]), None)

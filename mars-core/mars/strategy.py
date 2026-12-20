@@ -28,6 +28,9 @@ DEFAULTS = {
     'second_generation': True,
     'literature_memory': True,
     'pipeline': False,
+    'continuous_evolution': False,
+    'defer_holdout': False,
+    'verify_only_frontier': False,
 }
 
 
@@ -107,6 +110,9 @@ def policy(run):
         'second_generation',
         'literature_memory',
         'pipeline',
+        'continuous_evolution',
+        'defer_holdout',
+        'verify_only_frontier',
     ):
         result[key] = saved.get(key, False)
     return result

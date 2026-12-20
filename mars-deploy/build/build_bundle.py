@@ -143,7 +143,9 @@ def packable(rel: str) -> bool:
 
 
 def head_commit(root: Path) -> str | None:
-    done = subprocess.run(["git", "rev-parse", "--verify", "HEAD"], cwd=root, capture_output=True, text=True)
+    done = subprocess.run(
+        ["git", "rev-parse", "--verify", "HEAD"], check=False, cwd=root, capture_output=True, text=True
+    )
     return done.stdout.strip() if done.returncode == 0 else None
 
 
@@ -169,7 +171,11 @@ def stage_tree(root: Path, target: Path) -> dict:
             archive.extractall(target, members=members, filter="data")
         dirty = bool(
             subprocess.run(
-                ["git", "status", "--porcelain", "--untracked-files=no"], cwd=root, capture_output=True, text=True
+                ["git", "status", "--porcelain", "--untracked-files=no"],
+                check=False,
+                cwd=root,
+                capture_output=True,
+                text=True,
             ).stdout.strip()
         )
         return {"files": len(members), "commit": commit, "uncommitted_changes_not_packed": dirty}
@@ -316,43 +322,53 @@ def wheels(platform: str, bundle: Path, cache: Path, training: bool = False) -> 
     return len(rows)
 
 
-def codingagent_runtime(platform: str, bundle: Path, cache: Path) -> str:
+def codingagent_runtime(
+    platform: str, bundle: Path, cache: Path, local_resources: Path | None = None
+) -> str:
     """Only the command runtime (glm/, tools/, config/ under resources/) of the official CodingAgent release."""
-    url = CODINGAGENT_CDN + PLATFORMS[platform]["codingagent"]
-    installer = fetch(url, cache / Path(url).name)
-    note = (
-        f"Official CodingAgent {CODINGAGENT} ({platform}) runtime, extracted from {url}\nsha256={digest(installer)}\n"
-    )
-    work = Path(tempfile.mkdtemp(prefix="mars-codingagent-"))
-    if platform == "windows-x64":
-        feed = fetch(
-            CODINGAGENT_CDN + "windows-x64/latest.yml", cache / f"codingagent-{CODINGAGENT}-latest.yml"
-        ).read_text()
-        match = re.search(rf"url: {re.escape(Path(url).name)}\s+sha512: (\S+)", feed)
-        if not match or base64.b64encode(bytes.fromhex(digest(installer, "sha512"))).decode() != match.group(1):
-            raise SystemExit("CodingAgent 安装包与官方更新源 latest.yml 的 sha512 不一致")
-        note += "verified against the official update feed latest.yml (sha512)\n"
-        sevenzip = shutil.which("7zz") or shutil.which("7z")
-        if not sevenzip:
-            raise SystemExit("需要 7-Zip 解开 Windows 版 CodingAgent 安装包：brew install sevenzip")
-        subprocess.run(
-            [sevenzip, "x", "-y", str(installer), f"-o{work / 'nsis'}"], check=True, stdout=subprocess.DEVNULL
-        )
-        subprocess.run(
-            [sevenzip, "x", "-y", str(work / "nsis/$PLUGINSDIR/app-64.7z"), f"-o{work / 'app'}"],
-            check=True,
-            stdout=subprocess.DEVNULL,
-        )
-        resources = work / "app/resources"
+    work: Path | None = None
+    if local_resources is not None:
+        resources = local_resources.resolve()
+        missing = [name for name in ("glm", "tools", "config") if not (resources / name).is_dir()]
+        if missing:
+            raise SystemExit(f"本地 CodingAgent resources 目录缺少子目录 {missing}：{resources}")
+        note = f"Local CodingAgent ({platform}) runtime, packaged from local installation\n"
     else:
-        subprocess.run(
-            ["tar", "-xf", str(installer), "-C", str(work)], check=True
-        )  # bsdtar/GNU ar-aware tar reads .deb
-        data = next(work.glob("data.tar*"))
-        (work / "root").mkdir()
-        subprocess.run(["tar", "-xf", str(data), "-C", str(work / "root")], check=True)
-        resources = next((work / "root").rglob("resources/glm")).parent
-        note += "no upstream checksum is published for the .deb; sha256 recorded above and in the bundle manifest\n"
+        url = CODINGAGENT_CDN + PLATFORMS[platform]["codingagent"]
+        installer = fetch(url, cache / Path(url).name)
+        note = (
+            f"Official CodingAgent {CODINGAGENT} ({platform}) runtime, extracted from {url}\nsha256={digest(installer)}\n"
+        )
+        work = Path(tempfile.mkdtemp(prefix="mars-codingagent-"))
+        if platform == "windows-x64":
+            feed = fetch(
+                CODINGAGENT_CDN + "windows-x64/latest.yml", cache / f"codingagent-{CODINGAGENT}-latest.yml"
+            ).read_text()
+            match = re.search(rf"url: {re.escape(Path(url).name)}\s+sha512: (\S+)", feed)
+            if not match or base64.b64encode(bytes.fromhex(digest(installer, "sha512"))).decode() != match.group(1):
+                raise SystemExit("CodingAgent 安装包与官方更新源 latest.yml 的 sha512 不一致")
+            note += "verified against the official update feed latest.yml (sha512)\n"
+            sevenzip = shutil.which("7zz") or shutil.which("7z")
+            if not sevenzip:
+                raise SystemExit("需要 7-Zip 解开 Windows 版 CodingAgent 安装包：brew install sevenzip")
+            subprocess.run(
+                [sevenzip, "x", "-y", str(installer), f"-o{work / 'nsis'}"], check=True, stdout=subprocess.DEVNULL
+            )
+            subprocess.run(
+                [sevenzip, "x", "-y", str(work / "nsis/$PLUGINSDIR/app-64.7z"), f"-o{work / 'app'}"],
+                check=True,
+                stdout=subprocess.DEVNULL,
+            )
+            resources = work / "app/resources"
+        else:
+            subprocess.run(
+                ["tar", "-xf", str(installer), "-C", str(work)], check=True
+            )  # bsdtar/GNU ar-aware tar reads .deb
+            data = next(work.glob("data.tar*"))
+            (work / "root").mkdir()
+            subprocess.run(["tar", "-xf", str(data), "-C", str(work / "root")], check=True)
+            resources = next((work / "root").rglob("resources/glm")).parent
+            note += "no upstream checksum is published for the .deb; sha256 recorded above and in the bundle manifest\n"
     target = bundle / "codingagent.zip"
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
         for name in ("glm", "tools", "config"):
@@ -360,7 +376,8 @@ def codingagent_runtime(platform: str, bundle: Path, cache: Path) -> str:
                 if path.is_file() and not path.is_symlink():
                     archive.write(path, path.relative_to(resources).as_posix())
         archive.writestr("CODINGAGENT-SOURCE.txt", note)
-    shutil.rmtree(work, ignore_errors=True)
+    if work is not None:
+        shutil.rmtree(work, ignore_errors=True)
     return note.splitlines()[0]
 
 
@@ -408,6 +425,7 @@ def build(
     site_defaults: Path | None = None,
     split: bool = False,
     version: str = '',
+    codingagent_resources: Path | None = None,
 ) -> Path:
     spec = PLATFORMS[platform]
     name = f"MARS-{'study' if project else 'intranet'}-{platform}-{time.strftime('%Y%m%d')}"
@@ -428,7 +446,7 @@ def build(
     shutil.copy2(node, bundle / ("node.zip" if spec["node"].endswith(".zip") else "node.tar.xz"))
     if platform == "windows-x64":
         shutil.copy2(verified(fetch(MINGIT[0], cache / Path(MINGIT[0]).name), MINGIT[1]), bundle / "mingit.zip")
-    codingagent = codingagent_runtime(platform, bundle, cache)
+    codingagent = codingagent_runtime(platform, bundle, cache, codingagent_resources)
     packages = wheels(platform, bundle, cache, training=project is not None)
     defaults = bundle / "defaults"
     for name in SITE_DEFAULTS:  # site connection defaults (intranet addresses) live outside the public source
@@ -517,6 +535,11 @@ def main() -> None:
         type=Path,
         help="本单位默认配置目录（models.yaml、mars.env、models.env），如 local/site-defaults；不进入源码",
     )
+    parser.add_argument(
+        "--codingagent-resources",
+        type=Path,
+        help="可选：直接复用本机已安装的 ZCode resources 目录（含 glm/tools/config），跳过 CDN 下载与 7-Zip 解包",
+    )
     args = parser.parse_args()
     if not shutil.which("uv"):
         raise SystemExit("需要 uv（只用于解析依赖版本）")
@@ -530,6 +553,7 @@ def main() -> None:
         args.site_defaults,
         args.split,
         args.version,
+        args.codingagent_resources,
     )
 
 

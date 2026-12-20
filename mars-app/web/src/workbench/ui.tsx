@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Translate } from './types';
 
 const paths = {
@@ -57,6 +57,26 @@ export function Drawer({title, close, t, children, wide = false}: {
     <header><h2>{title}</h2><button className="icon-btn" aria-label={label} title={label} onClick={close}><Icon name="close" /></button></header>
     <div className="wb-drawer-body">{children}</div>
   </dialog>;
+}
+
+export function CopyButton({text, t}: {text: string; t: Translate}) {
+  const [status, setStatus] = useState('');
+  useEffect(() => {
+    if (!status) return;
+    const timer = setTimeout(() => setStatus(''), 2500);
+    return () => clearTimeout(timer);
+  }, [status, text]);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      setStatus(t('已复制', 'Copied'));
+    } catch {
+      setStatus(t('复制失败，请手动复制', 'Copy failed. Copy manually.'));
+    }
+  }
+  return <button type="button" className="btn" onClick={copy} aria-live="polite">
+    {status || t('复制诊断信息', 'Copy diagnostics')}
+  </button>;
 }
 
 export function Raw({value, t, title}: {value: unknown; t: Translate; title?: string}) {

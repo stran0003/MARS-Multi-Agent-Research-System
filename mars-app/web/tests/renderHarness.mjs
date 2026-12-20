@@ -8,7 +8,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { renderToStaticMarkup } from 'react-dom/server';
 const require = createRequire(import.meta.url);
-export function harness({ workbenchApi, lang = 'zh', api = {}, workbench = {}, reports = {}, current = {}, notifications = {}, markdown = ReactMarkdown, remark = remarkGfm, transport, projects = [], datasets = [], localValues = {}, clipboard = { writeText: async () => {} }, confirm = async () => true } = {}) {
+export function harness({ realReact = false, workbenchApi, lang = 'zh', api = {}, workbench = {}, reports = {}, current = {}, notifications = {}, markdown = ReactMarkdown, remark = remarkGfm, transport, projects = [], datasets = [], localValues = {}, clipboard = { writeText: async () => {} }, confirm = async () => true } = {}) {
   const cache = new Map(), states = [], deps = [], effects = [], cleanups = [], listeners = new Map();
   let cursor = 0, rendering = false;
   const initial = (v) => typeof v === 'function' ? v() : v;
@@ -35,7 +35,7 @@ export function harness({ workbenchApi, lang = 'zh', api = {}, workbench = {}, r
     } }).outputText;
     const env = loadEnv();
     vm.runInNewContext(code, { exports, require: (name) => {
-      if (name === 'react') return hooks;
+      if (name === 'react') return realReact ? React : hooks;
       if (/\/prefs$/.test(name)) return { useT: () => t, usePrefs: () => ({ lang, theme: 'light', setLang() {}, setTheme() {} }) };
       if (workbenchApi && name.endsWith('/api') && path.includes('workbench')) return workbenchApi;
       if (transport && /\/(api|workbench|commandClient)$/.test(name)) return load(resolve('src', name.split('/').at(-1) + '.ts'));
@@ -73,7 +73,7 @@ export function harness({ workbenchApi, lang = 'zh', api = {}, workbench = {}, r
   function loadEnv() {
     const storage = { getItem: () => null, setItem() {} };
     const win = { location: { hash: '' }, localStorage: storage, innerWidth: 1600, setInterval: () => 1, clearInterval() {}, setTimeout: () => 1, clearTimeout() {}, addEventListener(type, fn) { if (!listeners.has(type)) listeners.set(type, new Set()); listeners.get(type).add(fn); }, removeEventListener(type, fn) { listeners.get(type)?.delete(fn); } };
-    return { fetch: transport, Headers, window: win, location: win.location, localStorage: storage, innerWidth: 1600, navigator: { clipboard },
+    return { fetch: transport, Headers, ...(realReact && { Error, AbortController }), window: win, location: win.location, localStorage: storage, innerWidth: 1600, navigator: { clipboard },
       matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
       setInterval: () => 1, clearInterval() {}, setTimeout, clearTimeout, URLSearchParams, EventSource: class { close() {} },
       console, document: { documentElement: { lang } } };

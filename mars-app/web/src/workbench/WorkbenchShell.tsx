@@ -3,6 +3,8 @@ import { usePrefs } from '../prefs';
 import { projectPath, projectsPath, runPath, useQuery } from './api';
 import { navigation, type Project, type RunSummary, type ViewId, type ViewProps } from './types';
 import { MainNav } from './MainNav';
+import { ViewErrorBoundary } from './ErrorBoundary';
+import { WarningBadge, WarningProvider } from './Warnings';
 import { Drawer, Icon, Notice, stateLabel } from './ui';
 import { ToolPanel, type Tool, toolTitles } from './ToolPanel';
 import './workbench.css';
@@ -27,6 +29,10 @@ function currentView() {
 }
 
 export default function WorkbenchShell() {
+  return <WarningProvider><Workspace /></WarningProvider>;
+}
+
+function Workspace() {
   const {lang, setLang, theme, setTheme} = usePrefs();
   const t = useCallback((zh: string, en: string) => lang === 'zh' ? zh : en, [lang]);
   const [compact, setCompact] = useState(() => innerWidth <= 900 || stored('mars.rail') === 'small');
@@ -100,6 +106,10 @@ export default function WorkbenchShell() {
 
   const props: ViewProps = {pid, rid, run, t, navigate, target, version, refresh, readOnly: project?.read_only ?? true, revision: summary.revision};
   const View = views[view];
+  const [, zh, en] = navigation.find(([id]) => id === view)!;
+  const viewName = t(zh, en);
+  const resetKey = JSON.stringify([pid, rid, view, target]);
+  const toolTitle = tool ? t(toolTitles[tool][0], toolTitles[tool][1]) : '';
   const error = projects.error || runs.error || summary.error;
   const start = t('新建研究', 'New research');
   const settings = t('设置', 'Settings');
@@ -154,6 +164,7 @@ export default function WorkbenchShell() {
           </select>
         </label>
         {run ? <button className={'status badge ' + tone} onClick={() => setTool('control')}><i />{status}<Icon name="down" size={12}/></button> : <span className="status" />}
+        <WarningBadge t={t} />
         <button className="icon-btn" title={settings} aria-label={settings} onClick={() => setTool('settings')}><Icon name="settings" /></button>
         <button className="icon-btn" title={focus} aria-label={focus} onClick={() => {
           if (document.fullscreenElement) void document.exitFullscreen();
@@ -171,11 +182,15 @@ export default function WorkbenchShell() {
               <button className="btn" onClick={() => setTool('projects')}>{browse}</button>
               <button className={pid ? 'btn' : 'primary'} onClick={() => setTool('new')}>{create}</button>
             </div>
-          </section> : <Suspense fallback={<Notice t={t} />}><View key={JSON.stringify([pid,rid,view,target])} {...props} /></Suspense>}
+          </section> : <ViewErrorBoundary resetKey={resetKey} viewName={viewName} t={t}>
+            <Suspense fallback={<Notice t={t} />}><View key={resetKey} {...props} /></Suspense>
+          </ViewErrorBoundary>}
       </main>
     </div>
-    {tool && <Drawer key={tool} title={t(toolTitles[tool][0], toolTitles[tool][1])} close={close} t={t} wide={['projects','new','models','reports','configure'].includes(tool)}>
-      <ToolPanel {...props} tool={tool} setTool={setTool} project={project} open={(id, study) => { projects.refresh(); refresh(); open(id, study); }} />
+    {tool && <Drawer key={tool} title={toolTitle} close={close} t={t} wide={['projects','new','models','reports','configure'].includes(tool)}>
+      <ViewErrorBoundary resetKey={resetKey} viewName={viewName + ' · ' + toolTitle} t={t}>
+        <ToolPanel {...props} tool={tool} setTool={setTool} project={project} open={(id, study) => { projects.refresh(); refresh(); open(id, study); }} />
+      </ViewErrorBoundary>
     </Drawer>}
   </div>;
 }

@@ -1,21 +1,29 @@
 """REST v1. This boundary has no project directories or execution clients."""
 
+import logging
+import uuid
 from typing import Any
 
-from fastapi import APIRouter, Header, HTTPException, Query, Request
+from fastapi import APIRouter, Header, Query, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from starlette.exceptions import HTTPException
 
 from ..application import Commands, Queries
 from ..domain.identity import ProjectId, RunId, RunRef
 from ..domain.models import ApiEnvelope, ApproveProposals, Conflict, NotFound, ReadOnly, StartRun
 
+logger = logging.getLogger("mars_workbench.http")
 
-def error_response(code: int, detail: Any):
-    body = ApiEnvelope(revision="", data={"detail": detail}, completeness="error")
+
+def error_response(code: int, detail: Any, *, request_id: str | None = None):
+    data = {"detail": detail}
+    if request_id:
+        data["request_id"] = request_id
+    body = ApiEnvelope(revision="", data=data, completeness="error")
     return JSONResponse(jsonable_encoder(body), status_code=code)
 
 
@@ -34,12 +42,16 @@ class WorkbenchRoute(APIRoute):
                 return error_response(404, str(exc))
             except (ReadOnly, PermissionError) as exc:
                 return error_response(403, str(exc))
-            except (Conflict, RuntimeError) as exc:
+            except Conflict as exc:
                 return error_response(409, str(exc))
             except ValueError as exc:
                 return error_response(422, str(exc))
-            except OSError:
-                return error_response(503, "项目暂时不可访问")
+            except Exception as exc:
+                req_id = uuid.uuid4().hex[:8]
+                logger.exception("workbench request %s failed (%s %s)", req_id, request.method, request.url.path)
+                if isinstance(exc, OSError):
+                    return error_response(503, "项目暂时不可访问", request_id=req_id)
+                return error_response(500, "内部服务异常，请查看后端日志", request_id=req_id)
 
         return dispatch
 
@@ -131,7 +143,12 @@ def routes(queries: Queries, commands: Commands) -> APIRouter:
         version = if_match.strip('"') if if_match else body.revision
         if body.revision and version != body.revision:
             raise Conflict("审批版本不一致")
-        return commands.approve_proposals(ApproveProposals(run_ref(pid, rid), body.approval_id, version, body.approve))
+        command = ApproveProposals(run_ref(pid, rid), body.approval_id, version, body.approve)
+        # Approval can resume a run, which reports an already running process as RuntimeError.
+        try:
+            return commands.approve_proposals(command)
+        except RuntimeError as exc:
+            return error_response(409, str(exc))
 
     @router.post(run + "/interrupt", status_code=202)
     def interrupt(pid: str, rid: str):
@@ -139,6 +156,9 @@ def routes(queries: Queries, commands: Commands) -> APIRouter:
 
     @router.post(run + "/resume", status_code=202)
     def resume(pid: str, rid: str):
-        return commands.resume_run(run_ref(pid, rid))
+        try:
+            return commands.resume_run(run_ref(pid, rid))
+        except RuntimeError as exc:
+            return error_response(409, str(exc))
 
     return router

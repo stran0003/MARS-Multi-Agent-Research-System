@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { projectPath, request } from '../../api';
 import { Icon } from '../../ui';
+import { useWarnings } from '../../Warnings';
 import {
   stageLabel, stages, validBudget, type Criteria, type Memory, type Quotas, type Stage, type Translate,
 } from './model';
@@ -18,7 +19,7 @@ interface Props {
 interface Response {
   criteria: Criteria;
   memory?: Memory;
-  unavailable?: boolean;
+  warnings?: string[];
   error?: string;
 }
 
@@ -46,7 +47,7 @@ export function ScreeningPanel({ t, pid, version, quotas, criteria, setCriteria 
         const result = await request<Memory>(projectPath(pid) + '/memory/screen', criteria, controller.signal);
         if (!controller.signal.aborted) setResponse({
           criteria, memory: result.data,
-          unavailable: result.warnings?.some(w => w.startsWith('memory_projection_')),
+          warnings: result.warnings,
         });
       } catch (error) {
         if (!controller.signal.aborted) setResponse({ criteria, error: String(error) });
@@ -59,6 +60,7 @@ export function ScreeningPanel({ t, pid, version, quotas, criteria, setCriteria 
 
   // Bind the rendered preview and both exports to the exact same request.
   const current = criteria === response?.criteria ? response : undefined;
+  useWarnings(current?.warnings);
   const pending = isValid && !current;
   const result = current?.memory?.screening;
   const used = result?.used ?? 0;
@@ -66,7 +68,7 @@ export function ScreeningPanel({ t, pid, version, quotas, criteria, setCriteria 
   const empty = !isValid ? t('预算应为 0 至 100000 的整数', 'Use a whole number from 0 to 100,000')
     : pending ? t('正在核对…', 'Checking…')
     : current?.error ? t('核对失败，请重试', 'Screening failed. Try again.')
-    : current?.unavailable ? t('暂时无法读取项目经验', 'Project memory is unavailable')
+    : current?.warnings?.some(w => w.startsWith('memory_projection_')) ? t('暂时无法读取项目经验', 'Project memory is unavailable')
     : !current?.memory?.entries.length ? t('项目还没有经验记录', 'No project memory yet')
     : result?.skipped.some(row => row.reason === 'over_budget')
       ? t('当前预算不足以容纳完整记录', 'Increase the budget to include a complete record')

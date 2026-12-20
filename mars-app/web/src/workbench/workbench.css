@@ -81,6 +81,11 @@ table { font-variant-numeric: tabular-nums; border-collapse: collapse; }
 .crumb-sep { color: var(--line); font-size: 17px; }
 .status { flex: none; margin-left: auto; font-size: 12px; white-space: nowrap; }
 .status i, .wb-dot { width: 7px; height: 7px; display: inline-block; border-radius: 50%; background: currentColor; }
+.wb-warnings { flex: none; gap: 4px; }
+.wb-warning-list { margin: 0; padding-left: 22px; white-space: pre-wrap; }
+.wb-warning-list li + li { margin-top: 12px; }
+.wb-failure { padding: 20px; }
+.wb-failure pre { max-height: 40vh; overflow: auto; }
 .wb-main { min-width: 0; padding: 24px; overflow-wrap: anywhere; }
 .pending-strip { gap: 12px; justify-content: space-between; background: var(--amber-bg); color: var(--amber); padding: 10px 24px; }
 .pending-strip button { flex: none; }

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { Proposal, Translate, ViewProps } from '../types'
 import { request, runPath, useQuery } from '../api'
 import { Notice, Raw } from '../ui'
+import { useWarnings } from '../Warnings'
 import { Overview } from './trace/Overview'
 import { Activity, Timeline } from './trace/Timeline'
 import { PackingDialog } from './trace/PackingDialog'
@@ -26,6 +27,7 @@ function useTrace(path: string, version: number) {
 export default function TraceView({pid, rid, t, version, refresh, target}: ViewProps) {
   const path = runPath(pid, rid)
   const data = useTrace(path, version)
+  useWarnings(data?.trace?.warnings)
   const plans = useQuery<{ proposals: Proposal[] }>(path + '/proposals', version)
   return <div className="tr-view">
     {!data?.trace ? <>

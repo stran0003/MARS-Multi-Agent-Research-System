@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import logging
 from pathlib import Path
 
 import pytest
@@ -106,6 +107,51 @@ def body(response, expected=200):
         assert value["revision"]
         assert value["completeness"] == ("partial" if value["warnings"] else "complete")
     return value
+
+
+@pytest.mark.parametrize(
+    ("error", "status", "detail"),
+    [
+        (OSError, 503, "项目暂时不可访问"),
+        (TypeError, 500, "内部服务异常，请查看后端日志"),
+        (RuntimeError, 500, "内部服务异常，请查看后端日志"),
+    ],
+)
+def test_request_failure_logs_traceback_and_returns_safe_id(project, monkeypatch, caplog, error, status, detail):
+    client, _, _ = project
+
+    def fail_list():
+        raise error("private/project/path")
+
+    monkeypatch.setattr(main.project_store, "list", fail_list)
+    with caplog.at_level(logging.ERROR, logger="mars_workbench.http"):
+        response = client.get("/v1/projects?token=private")
+    envelope = body(response, status)
+    request_id = envelope["data"]["request_id"]
+    assert isinstance(request_id, str) and request_id
+    assert envelope["completeness"] == "error"
+    assert envelope["data"] == {"detail": detail, "request_id": request_id}
+    assert "private" not in response.text
+    (record,) = [r for r in caplog.records if r.name == "mars_workbench.http"]
+    assert record.getMessage() == f"workbench request {request_id} failed (GET /v1/projects)"
+    assert record.exc_info and record.exc_info[0] is error and record.exc_info[2] is not None
+    assert "in fail_list" in caplog.text
+
+
+def test_already_running_is_a_conflict_on_resume_and_approval(project, monkeypatch):
+    client, prefix, run = project
+    url = prefix + "/runs/forest"
+
+    def running(*args, **kwargs):
+        raise RuntimeError("run forest is already running")
+
+    monkeypatch.setattr(api, "resume", running)
+    monkeypatch.setattr(api, "approve_research", running)
+    conflict = {"detail": "run forest is already running"}
+    assert body(client.post(url + "/resume"), 409)["data"] == conflict
+    write(run / "pending.json", {"id": "node", "kind": "contract", "payload": {}})
+    approval = {"approval_id": "node", "revision": body(client.get(url))["revision"], "approve": True}
+    assert body(client.post(url + "/approvals", json=approval), 409)["data"] == conflict
 
 
 def replay(client, prefix, rid):

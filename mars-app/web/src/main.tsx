@@ -1,15 +1,11 @@
-import { StrictMode } from 'react';
+import { StrictMode, lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
-import { App } from './App';
 import { PrefsProvider } from './prefs';
-import { ProjectProvider } from './projects';
-import { ConfirmProvider } from './components/Confirm';
-import './styles.css';
+
+const Entry = new URLSearchParams(location.search).has('app-tool')
+  ? lazy(() => import('./AppTools'))
+  : lazy(() => import('./workbench/WorkbenchShell'));
 
 createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <PrefsProvider>
-      <ConfirmProvider><ProjectProvider><App /></ProjectProvider></ConfirmProvider>
-    </PrefsProvider>
-  </StrictMode>,
+  <StrictMode><PrefsProvider><Suspense><Entry /></Suspense></PrefsProvider></StrictMode>,
 );

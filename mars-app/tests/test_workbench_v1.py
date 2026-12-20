@@ -201,6 +201,38 @@ def test_dag_keeps_cross_route_parents_and_only_pairs_matching_seeds(project):
     assert [p["delta"]["accuracy"] for p in results["test"]["pairs"]] == pytest.approx([0.25, 0.25])
 
 
+def test_evolution_diff_is_bounded_redacted_and_commit_specific(project):
+    client, prefix, run = project
+    folder = run / "step2/A/i2"
+
+    def preview():
+        graph = body(client.get(prefix + "/runs/forest/evolution"))["data"]
+        return next(row["diff"] for row in graph["nodes"] if row["id"] == "merge-repair1")
+
+    saved = {
+        "base_commit": "previous",
+        "commit": "accepted",
+        "files": [
+            {"path": "../unsafe.py", "patch": "+unsafe"},
+            {"path": ".env", "patch": "+unsafe"},
+            {"path": "src/leaf.py", "patch": "--- old\n+++ new\n-x\n+y\n+API_KEY='private'\n-'/home/name'\n+C:\\lab"},
+            {"path": "long.py", "patch": ("+" + "x" * 255 + "\n") * 1000},
+        ],
+    }
+    write(folder / "diff.json", saved)
+    changes = preview()
+    assert [change["path"] for change in changes] == ["src/leaf.py", "long.py"]
+    assert changes[0]["patch"] == "-x\n+y\n+ […]\n- […]\n+ […]"
+    assert sum(len(change["patch"]) for change in changes) <= 16384
+    for key in ("commit", "base_commit"):
+        write(folder / "diff.json", {**saved, key: "rejected"})
+        assert not preview()
+    write(folder / "diff.json", saved)
+    record = json.loads((folder / "record.json").read_text(encoding="utf-8"))
+    write(folder / "record.json", {**record, "status": "duplicate"})
+    assert not preview()
+
+
 def test_partial_trace_is_a_warning_and_recovers_on_next_read(project):
     client, prefix, run = project
     url = prefix + "/runs/forest/trace"

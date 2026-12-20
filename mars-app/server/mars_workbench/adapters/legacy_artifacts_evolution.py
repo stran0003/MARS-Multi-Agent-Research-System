@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from pathlib import Path
 
@@ -9,6 +10,45 @@ from ..domain.identity import CandidateRef, RunRef
 from ..domain.models import EvolutionGraph
 from .legacy_artifacts_io import Reader, obj, rows, text
 from .legacy_artifacts_measurements import Measurements
+
+_SENSITIVE = re.compile(
+    r"password|passwd|credential|secret|token|api[_-]?key|authorization|bearer|private[ _-]?key|"
+    r"sk-[\w-]{12,}|gh[pousr]_\w+|AKIA[A-Z0-9]{16}|[a-z]:[\\/]|\\\\|(?<![\w.])/\w|://",
+    re.IGNORECASE,
+)
+
+
+def _diff(reader: Reader, folder: Path, node: dict) -> list[dict]:
+    """Return a bounded preview of changed lines from the submitted version only."""
+    if not node["commit"] or not node["base_commit"]:
+        return []
+    saved = obj(reader.load(folder / "diff.json"))
+    if not saved:
+        return []
+    if any(saved.get(key) != node[key] for key in ("commit", "base_commit")):
+        reader.warnings.append("Skipped mismatched code changes")
+        return []
+    preview = []
+    remaining = 16384
+    for file in rows(saved.get("files"))[:12]:
+        name = text(file.get("path"))
+        if len(name) > 240 or ".." in name or not re.fullmatch(r"(?:[\w.-]+/)*[\w.-]+", name):
+            continue
+        if _SENSITIVE.search(name) or re.search(r"(^|/)\.env|\.(pem|key|p12)$", name, re.IGNORECASE):
+            continue
+        lines = []
+        for line in text(file.get("patch")).splitlines():
+            if not line.startswith(("+", "-")) or line.startswith(("+++ ", "--- ")):
+                continue
+            if len(line) > 512 or _SENSITIVE.search(line):
+                line = line[0] + " […]"
+            if len(lines) == 80 or len(line) + 1 > remaining:
+                break
+            lines.append(line)
+            remaining -= len(line) + 1
+        if lines:
+            preview.append({"path": name, "patch": "\n".join(lines)})
+    return preview
 
 
 def _candidate_id(record: dict) -> str:
@@ -164,7 +204,9 @@ def evolution(reader: Reader, ref: RunRef, proposals: list[dict]) -> EvolutionGr
             node["parents"].append(source)
             edges.append({"source": source, "target": cid})
         evidence = obj(record.get("evidence"))
+        node["diff"] = []
         if folder and not reused:
+            node["diff"] = _diff(reader, folder, node)
             evidence = evidence or obj(reader.load(folder / "measurement.json"))
             if "verify" not in evidence:
                 evidence = {**evidence, "verify": obj(reader.load(folder / "acceptance.json"))}

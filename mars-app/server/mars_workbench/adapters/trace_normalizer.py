@@ -163,7 +163,7 @@ def _call(reader: Reader, data: dict, seen: set[str], run_id: str) -> dict:
         'context': audit_context(data, manifest),
         'tools': [],
     }
-    for field in ('role', 'tag', 'model', 'status', 'family'):
+    for field in ('role', 'tag', 'model', 'status', 'family', 'subject'):
         result[field] = identifier(data.get(field))
     for field in ('event_line', 'log_line', 'iteration', 'round', 'input_tokens', 'output_tokens', 'cached_tokens'):
         value = data.get(field)

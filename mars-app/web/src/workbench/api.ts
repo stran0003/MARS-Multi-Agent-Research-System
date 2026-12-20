@@ -1,0 +1,50 @@
+import { useCallback, useEffect, useState } from 'react';
+import type { Envelope } from './types';
+
+export const projectsPath = '/v1/projects';
+export const projectPath = (pid: string) => projectsPath + '/' + encodeURIComponent(pid);
+export const runPath = (pid: string, rid: string) => projectPath(pid) + '/runs/' + encodeURIComponent(rid);
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) { super(message); }
+}
+
+export async function request<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<Envelope<T>> {
+  const response = await fetch(path, {
+    signal,
+    ...(body === undefined ? {} : {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    }),
+  });
+  const value = await response.json().catch(() => null);
+  if (!response.ok || !value || typeof value !== 'object' || !('data' in value) || value.completeness === 'error') {
+    const detail = value?.data?.detail ?? value?.detail;
+    throw new ApiError(response.status, typeof detail === 'string' ? detail :
+      Array.isArray(detail) ? detail.map(item => item.msg).join(', ') : 'HTTP ' + response.status);
+  }
+  return value;
+}
+
+// A project/run change invalidates the previous data immediately. Refreshes of
+// the same resource retain the last complete envelope until the next one arrives.
+export function useQuery<T>(path: string, version = 0) {
+  const [nonce, reload] = useState(0);
+  const [result, setResult] = useState<{path: string; value?: Envelope<T>; error?: string}>();
+  const refresh = useCallback(() => reload(old => old + 1), []);
+  useEffect(() => {
+    if (!path) { setResult(undefined); return; }
+    const controller = new AbortController();
+    request<T>(path, undefined, controller.signal).then(value => {
+      if (!controller.signal.aborted) setResult({path, value});
+    }, (error: Error) => {
+      if (!controller.signal.aborted) setResult({path, error: error.message});
+    });
+    return () => controller.abort();
+  }, [path, version, nonce]);
+  const current = result?.path === path ? result : undefined;
+  const value = current?.value;
+  return {
+    data: value?.data, revision: value?.revision ?? '', warnings: value?.warnings ?? [],
+    error: current?.error ?? '', loading: Boolean(path && !current), nextCursor: value?.next_cursor ?? null, refresh,
+  };
+}

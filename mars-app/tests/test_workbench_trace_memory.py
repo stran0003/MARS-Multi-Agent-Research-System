@@ -57,7 +57,7 @@ def trace_fixture(root):
     )
     write_lines(
         root / 'events.jsonl',
-        {'stage': 'activity', 'activity_id': 'request', 'model': 'm'},
+        {'stage': 'activity', 'activity_id': 'request', 'model': 'm', 'subject': 'Candidate title'},
         {
             'stage': 'activity',
             'activity_id': 'measure-1',
@@ -83,6 +83,7 @@ def test_trace_joins_before_paging_and_measures_context_without_returning_messag
     assert first.next_cursor == 1 and first.data.total == 3
     call = first.data.calls[0]
     assert call['activity_id'] == 'request'
+    assert call['subject'] == 'Candidate title'
     assert call['call_id'] == 'c1'
     assert call['tools'] == [{'tool_id': 'measure-1', 'kind': 'invoked'}]
     assert call['context']['role_shares'] == {'system': 0.25, 'user': 0.75}
@@ -96,6 +97,7 @@ def test_trace_joins_before_paging_and_measures_context_without_returning_messag
     assert second.data.calls[0]['tools'] == [{'tool_id': 'measure-1', 'kind': 'returned'}]
     assert second.data.calls[1]['tools'] == []
     assert second.data.calls[1]['call_id'] == 'log:4'
+    assert second.data.calls[1]['subject'] == ''
     assert not any(item in json.dumps(asdict(second)) for item in ('skipme', 'raw sample'))
 
 

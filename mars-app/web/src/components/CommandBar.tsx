@@ -204,7 +204,7 @@ function PastTurn({ record, reload, studyId }: { record: CommandRecord; studyId?
   </div>;
 }
 
-export function CommandBar({ page, objectId, run, runs }: { page: string; objectId?: string; run?: RunSummary; runs?: RunSummary[] | null }) {
+export function CommandBar({ page, objectId, run, runs, embedded }: { embedded?: boolean; page: string; objectId?: string; run?: RunSummary; runs?: RunSummary[] | null }) {
   const t = useT();
   const { current } = useProjects();
   const { selected } = useContext(Selection);
@@ -224,7 +224,7 @@ export function CommandBar({ page, objectId, run, runs }: { page: string; object
   const [history, setHistory] = useState<CommandRecord[]>([]);
   const [started, setStarted] = useState(0);
   const [editing, setEditing] = useState(false);
-  const [panel, setPanel] = useState<Panel>('collapsed');
+  const [panel, setPanel] = useState<Panel>(embedded ? 'open' : 'collapsed');
   const expanded = panel !== 'collapsed';
   const open = () => setPanel((old) => old === 'collapsed' ? 'open' : old);
   const [place, setPlace] = useState<Place>(() => readLocal<Place>(PLACE, { dx: 0, dy: 0, h: 0 }));

@@ -1,0 +1,129 @@
+import { useEffect, useRef, useState } from 'react';
+import { projectPath, request, runPath } from './api';
+import type { Project, Ref, ViewProps } from './types';
+import { Icon, stateLabel, type IconName } from './ui';
+
+export const toolTitles = {
+  settings: ['设置', 'Settings'], start: ['新建研究', 'New research'], command: ['研究指令', 'Research commands'],
+  projects: ['项目管理', 'Projects'], new: ['新建项目文件夹', 'New project folder'], models: ['模型连接', 'Model connections'],
+  reports: ['报告导出', 'Export reports'], configure: ['项目设置', 'Project settings'], control: ['运行状态', 'Run status'],
+} as const;
+export type Tool = keyof typeof toolTitles;
+type Props = ViewProps & {
+  tool: Tool; project?: Project; open: (pid: string, rid?: string) => void;
+  setTool: (tool?: Tool) => void;
+};
+
+function AppTool({tool, pid, rid, open, setTool, t}: Props) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  useEffect(() => {
+    const receive = (event: MessageEvent) => {
+      if (event.source !== frame.current?.contentWindow || event.origin !== location.origin) return;
+      if (event.data?.type === 'mars:open') open(event.data.pid, event.data.rid);
+      if (event.data?.type === 'mars:close') setTool();
+    };
+    window.addEventListener('message', receive);
+    return () => window.removeEventListener('message', receive);
+  }, [open, setTool]);
+  const query = new URLSearchParams({'app-tool': tool, pid, rid});
+  return <iframe className="wb-frame" ref={frame} title={t(toolTitles[tool][0], toolTitles[tool][1])} src={'/?' + query} />;
+}
+
+function NewStudy({pid, run, open, t}: Props) {
+  const [title, setTitle] = useState('');
+  const [objective, setObjective] = useState('');
+  const [metric, setMetric] = useState(run?.metric ?? '');
+  const [budget, setBudget] = useState('1');
+  const [mode, setMode] = useState('key');
+  const [id, setId] = useState(() => 'study-' + Date.now());
+  const [contract, setContract] = useState('');
+  const [confirm, setConfirm] = useState(false);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function submit() {
+    setBusy(true);
+    setError('');
+    try {
+      const result = await request<Ref>(projectPath(pid) + '/runs', {run_id: id, contract_yaml: contract, human_approval: mode !== 'ai'});
+      open(pid, result.data.run_id);
+    } catch (reason) { setError((reason as Error).message); setBusy(false); }
+  }
+  return <form className="wb-stack" onSubmit={e => {
+    e.preventDefault();
+    if (confirm) { void submit(); return; }
+    setContract(JSON.stringify({title: title.trim(), objective: objective.trim(),
+      targets: {gates: metric.trim() ? [{metric: metric.trim(), max_worse: 0}] : []},
+      budget: {max_iterations_per_route: Number(budget)}, approval_mode: mode}, null, 2));
+    setConfirm(true);
+  }}>
+    {confirm ? <>
+      <h3>{t('确认研究约定','Review research contract')}</h3>
+      <label>{t('运行标识','Run ID')}<input value={id} required pattern="[A-Za-z0-9][A-Za-z0-9_.\-]{0,79}" onChange={e => setId(e.target.value)} /></label>
+      <p>{t('审批方式','Approval mode')} · {mode === 'key' ? t('关键节点','Key decisions') : mode === 'step' ? t('逐步确认','Every step') : t('自动执行','Automatic')}</p>
+      <p>{title}</p><p>{objective}</p><p>{metric.trim() || t('项目主指标','Project metric')} · {t('最多迭代','Evolution rounds')} {budget}</p>
+      <details><summary>{t('查看完整约定','View full contract')}</summary><pre className="wb-code">{contract}</pre></details>
+      <p className="amber">{t('启动后会在当前项目执行研究并消耗算力。','Starting uses compute in the current project.')}</p>
+      {error && <div className="rose" role="alert">{error}</div>}
+      <div className="wb-row"><button className="btn" type="button" disabled={busy} onClick={() => setConfirm(false)}>{t('上一步','Back')}</button>
+        <button className="primary" disabled={busy || !contract.trim()}>{t('确认并启动','Confirm and start')}</button></div>
+    </> : <>
+      <label>{t('研究名称','Study name')}<input value={title} required onChange={e => setTitle(e.target.value)} /></label>
+      <label>{t('研究目标','Research objective')}<textarea rows={3} value={objective} required onChange={e => setObjective(e.target.value)} /></label>
+      <label>{t('基线指标 · 不允许退化','Baseline metric · no regression')}<input placeholder={t('默认采用项目主指标','Defaults to project metric')} value={metric} onChange={e => setMetric(e.target.value)} /></label>
+      <label>{t('最多演进轮次','Evolution rounds')}<input type="number" required min={1} value={budget} onChange={e => setBudget(e.target.value)} /></label>
+      <label>{t('审批方式','Approval mode')}<select value={mode} onChange={e => setMode(e.target.value)}>
+        <option value="key">{t('关键节点','Key decisions')}</option><option value="step">{t('逐步确认','Every step')}</option>
+        <option value="ai">{t('自动执行','Automatic')}</option>
+      </select></label>
+      <button className="primary" disabled={!title.trim() || !objective.trim()}>{t('检查研究约定','Review contract')}</button>
+    </>}
+  </form>;
+}
+
+function Controls({pid, rid, run, t, readOnly, refresh, setTool, navigate}: Props) {
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  if (!run) return null;
+  const [label, tone] = stateLabel(run.state, t);
+  const interrupt = tone === 'blue';
+  const allow = interrupt || ['interrupted','stopped','paused','failed'].includes(run.state);
+  async function act() {
+    if (!confirm) { setConfirm(true); return; }
+    setBusy(true);
+    try {
+      await request(runPath(pid,rid) + (interrupt ? '/interrupt' : '/resume'), {});
+      setTool();
+    } catch (reason) { setError((reason as Error).message); setBusy(false); }
+    finally { refresh(); }
+  }
+  return <div className="wb-stack">
+    <h3>{run.title}</h3><p><span className={'badge ' + tone}>{label}</span></p>
+    {!run.approval && tone === 'amber' && !allow && <p>{t('待确认节点尚未同步，请刷新状态。','Refresh to load the pending decision.')}</p>}
+    {run.approval ? <button className="primary" onClick={() => navigate('proposals')}>{t('前往确认', 'Review')}</button>
+      : allow && !readOnly && <>
+        <p>{interrupt ? t('中断当前执行并保留进度，之后可以恢复。','Interrupt execution now and resume from the checkpoint later.') :
+          t('恢复将继续消耗算力。','Resuming this study uses compute.')}</p>
+        <button className="primary" disabled={busy} onClick={act}>{confirm ? t('确认操作','Confirm') :
+          interrupt ? t('暂停并中断执行','Pause and interrupt') : t('恢复研究','Resume study')}</button>
+      </>}
+    {error && <p role="alert" className="rose">{error}</p>}
+    <button className="btn" onClick={refresh}>{t('刷新状态','Refresh status')}</button>
+  </div>;
+}
+
+export function ToolPanel(props: Props) {
+  const {tool, setTool, project, t, pid, readOnly} = props;
+  const option = (key: Tool, icon: IconName) => <button className="wb-option" onClick={() => setTool(key)}>
+    <Icon name={icon}/>{t(toolTitles[key][0], toolTitles[key][1])}<Icon name="next" size={15} /></button>;
+  if (tool === 'control') return <Controls key={JSON.stringify([pid,props.rid,props.run?.state])} {...props} />;
+  if (tool === 'start' || tool === 'settings' || (!pid && tool === 'command')) return <div className="wb-stack">
+    {project && <h3>{project.name} {readOnly && <span className="badge">{t('只读', 'Read-only')}</span>}</h3>}
+    {tool === 'start' && pid && !readOnly && <NewStudy {...props} />}
+    <section>
+      {option('projects', 'folder')}{option('new', 'plus')}
+      {tool === 'settings' && <>{pid && !readOnly && option('configure', 'settings')}{option('models','system')}{pid && option('reports','download')}</>}
+    </section>
+  </div>;
+  return <AppTool {...props} />;
+}

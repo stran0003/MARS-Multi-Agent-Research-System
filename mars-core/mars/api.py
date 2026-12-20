@@ -2139,6 +2139,23 @@ def archive_memory_conditions(fingerprints: builtins.list[str], *, reason: str, 
     return expire_conditions(_scope(project_root).root, fingerprints, reason=reason)
 
 
+def screen_memory(query: str, *, project_root=None, **options) -> dict:
+    """Preview saved project evidence without starting a run or updating memory."""
+    from mars_memory.service import snapshot
+
+    from mars.memory_conditions import project_rows, screen_memory
+    from mars.memory_library import load_export, project_settings
+
+    root = _scope(project_root).root
+    config, errors = project_settings(root)
+    if errors:
+        raise ValueError(errors[0])
+    library = load_export(root, config) if config else None
+    with snapshot(root, preview=True) as (db, _):
+        rows = builtins.list(project_rows(db, library))
+    return screen_memory(query, rows, **options)
+
+
 def assemble_memory(stage: str, *, project_root=None, **options):
     from mars_memory.assembly import assemble
 

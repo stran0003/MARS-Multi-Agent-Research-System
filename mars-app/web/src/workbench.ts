@@ -1,4 +1,5 @@
 import { projectUrl, request, type Task } from './api';
+import type { MemoryScreenRequest, MemoryScreenResult } from './memoryConditions';
 import type { Label } from './prefs';
 
 export interface Experiment {
@@ -35,6 +36,7 @@ export interface RawSeries { name: string; label?: string; kind?: string }
 export interface FigureItem { id: string; title: string; type: ChartType }
 const post = <T,>(path: string, body: unknown) => request<T>(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 export const workbench = {
+  screenMemory: (criteria: MemoryScreenRequest) => post<MemoryScreenResult>('/api/memory/screen', criteria),
   memoryQuery: (options: Record<string, string | number | boolean>) => request<MemoryPage<MemoryExperiment>>(`/api/memory/experiments?${new URLSearchParams(Object.entries(options).map(([key, value]) => [key, String(value)]))}`),
   memoryRead: <T,>(layer: string, options: Record<string, string | number> = {}) => request<T>(`/api/memory/${layer}?${new URLSearchParams(Object.entries(options).map(([key, value]) => [key, String(value)]))}`),
   correctMemory: (id: string, conclusion: MemoryExperiment['conclusion'], reason: string) => request<MemoryExperiment>(`/api/memory/experiments/${encodeURIComponent(id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ changes: { conclusion }, actor: 'human', reason }) }),

@@ -64,6 +64,7 @@ project_store = projects.ProjectStore(settings.data_dir, settings.core_root)
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
 DEV_PORTS = {"5180"}  # the Vite dev server proxies /api here
 READ_POSTS = {
+    '/api/memory/screen',
     '/api/projects/remote-directory',
     '/api/projects/remote-check',
     '/api/figures/prepare',
@@ -254,7 +255,12 @@ def named_project_evidence(text):
     return references
 
 
-app.include_router(memory_routes.routes(_api, named_project_evidence))
+def _memory_preview_api() -> core.Scoped:
+    # Offline projects still own their saved archive. Never fall back to the default project.
+    return _api() if _connected() else _api_for(str(_runs_root().parent))
+
+
+app.include_router(memory_routes.routes(_api, named_project_evidence, preview_api=_memory_preview_api))
 app.include_router(sysview.routes(
     _runs_root,
     lambda: Path(_project_root() or settings.core_root),

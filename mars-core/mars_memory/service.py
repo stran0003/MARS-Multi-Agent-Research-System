@@ -18,11 +18,11 @@ def page(limit, offset):
 
 
 @contextmanager
-def snapshot(root):
+def snapshot(root, *, preview=False):
     from .legacy import signature as legacy_signature
 
     path = scoped(root, 'runs/memory/memory.sqlite')
-    with open_source(root) as source:
+    with open_source(root, preview=preview) as source:
         latest = source.db.execute('SELECT coalesce(max(rowid),0) FROM experiments').fetchone()[0]
         if path.is_file():
             with connect(path, readonly=True) as saved:

@@ -7,6 +7,7 @@ import {
 import { usePrefs, useT } from "../prefs";
 import { ErrorNote } from "./ui";
 import { ExperimentCard } from "./ExperimentMemory";
+import { MemoryConditionWorkbench } from "./MemoryConditionWorkbench";
 import { formatNumber } from "../experimentTable";
 
 interface Summary {
@@ -81,6 +82,7 @@ const EMPTY = { items: [], total: 0, offset: 0, limit: 24, next_offset: null };
 export function MemoryView() {
   const t = useT();
   const { lang } = usePrefs();
+  const [screening, setScreening] = useState(false);
   const [index, setIndex] = useState<Summary | null>(null);
   const [global, setGlobal] = useState<Summary | null>(null);
   const [directions, setDirections] =
@@ -180,7 +182,13 @@ export function MemoryView() {
     }
   };
   return (
-    <div className="stack memory-view">
+    <>
+    <div className="memory-modes" role="group" aria-label={t("记忆视图")}>
+      <button type="button" aria-pressed={!screening} onClick={() => setScreening(false)}>{t("记忆浏览")}</button>
+      <button type="button" aria-pressed={screening} onClick={() => setScreening(true)}>{t("条件核对")}</button>
+    </div>
+    {screening && <MemoryConditionWorkbench />}
+    <div className="stack memory-view" hidden={screening}>
       {error && <ErrorNote error={error} />}
       <details>
         <summary>{t({ zh: "索引", en: "Index" })}</summary>
@@ -325,6 +333,7 @@ export function MemoryView() {
       <MemoryImport onImported={() => setRevision((value) => value + 1)} />
       <MemoryQuotas />
     </div>
+    </>
   );
 }
 

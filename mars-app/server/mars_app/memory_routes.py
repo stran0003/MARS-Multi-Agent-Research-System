@@ -1,11 +1,13 @@
 """Director and project experience routes; all kernel access goes through mars.api."""
 
-from typing import Any, Callable
+from collections.abc import Callable
 from pathlib import Path
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter
-from pydantic import BaseModel, Field
-from mars_app.presentation import output_view, task_view, experiment
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from mars_app.presentation import experiment, output_view, task_view
 
 
 class AskRequest(BaseModel):
@@ -48,6 +50,26 @@ class MemoryImport(BaseModel):
     reason: str = 'External import'
 
 
+MemoryId = Annotated[str, Field(min_length=1, max_length=256, pattern=r'^\S+$')]
+
+
+class MemoryScreen(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True, str_strip_whitespace=True)
+
+    query: str = Field(min_length=1, max_length=4000, pattern=r'[^\W_]')
+    stage: Literal['proposal', 'coding', 'screening', 'validation', 'summary'] = 'proposal'
+    budget: int = Field(default=800, ge=1, le=100000)
+    include_ids: list[MemoryId] = Field(default_factory=list, max_length=100)
+    exclude_ids: list[MemoryId] = Field(default_factory=list, max_length=100)
+
+    @model_validator(mode='after')
+    def distinct_choices(self):
+        choices = self.include_ids + self.exclude_ids
+        if len(set(choices)) != len(choices):
+            raise ValueError('记忆选择不能重复或冲突')
+        return self
+
+
 class DiscussionTurn(BaseModel):
     text: str = ''
     id: str = ''
@@ -60,7 +82,7 @@ class MinutesConfirmation(BaseModel):
     actor: str = 'human'
 
 
-def routes(api: Callable, named_evidence=None) -> APIRouter:
+def routes(api: Callable, named_evidence=None, *, preview_api: Callable | None = None) -> APIRouter:
     router = APIRouter()
 
     def output(value):
@@ -140,6 +162,10 @@ def routes(api: Callable, named_evidence=None) -> APIRouter:
     ):
         filters = {key: value for key, value in locals().items() if key != 'api' and value is not None}
         return api().memory_query(**filters)
+
+    @router.post('/api/memory/screen')
+    def screen_memory(body: MemoryScreen):
+        return (preview_api or api)().screen_memory(**body.model_dump())
 
     @router.post('/api/memory/evidence')
     def evidence_table(proposal: dict[str, Any]):

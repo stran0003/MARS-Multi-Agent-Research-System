@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
@@ -91,13 +92,35 @@ class Source:
         return self._metrics
 
 
+def _generation(path):
+    """Detect a replaced database, new commits or WAL resets during a lock-free preview."""
+    try:
+        info = path.stat()
+        with path.open('rb', buffering=0) as stream:
+            return info.st_ino, info.st_size, info.st_mtime_ns, stream.read(32)
+    except FileNotFoundError:
+        return None
+
+
 @contextmanager
-def open_source(root):
+def open_source(root, *, preview=False):
     path = scoped(root, 'runs/mars.db')
-    db = sqlite3.connect(path.as_uri() + '?mode=ro', uri=True) if path.is_file() else sqlite3.connect(':memory:')
+    exists = path.is_file()
+    uri = path.as_uri() + '?mode=ro'
+    if preview and exists:
+        # SQLite can create sidecars even in ro mode. For a live WAL, let SQLite build
+        # a private in-memory index instead of recording reader marks in the project's shm.
+        wal = scoped(root, 'runs/mars.db-wal')
+        original = _generation(path), _generation(wal)
+        live = bool(original[1] and original[1][1])
+        vfs = 'win32-none' if os.name == 'nt' else 'unix-none'
+        uri += f'&vfs={vfs}' if live else '&immutable=1'
+    db = sqlite3.connect(uri, uri=True) if exists else sqlite3.connect(':memory:')
     db.row_factory = sqlite3.Row
     try:
-        if not path.is_file():
+        if preview and exists and live:
+            db.execute('PRAGMA locking_mode=EXCLUSIVE')
+        if not exists:
             # A journal-only project can be queried before its first kernel write, without migration.
             db.executescript(
                 'CREATE TABLE candidates(id TEXT,parents TEXT,family TEXT,summary TEXT,commit_hash TEXT,details TEXT);'
@@ -142,5 +165,7 @@ def open_source(root):
         db.execute('PRAGMA query_only=ON')
         db.execute('BEGIN')
         yield Source(root, db)
+        if preview and exists and original != (_generation(path), _generation(wal)):
+            raise ValueError('实验记录在预览期间发生变化，请重新检索')
     finally:
         db.close()

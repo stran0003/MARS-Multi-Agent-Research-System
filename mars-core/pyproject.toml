@@ -24,7 +24,7 @@ build-backend = "setuptools.build_meta"
 mars = ["vocabulary.json"]
 
 [tool.setuptools.packages.find]
-include = ["mars", "mars_memory"]
+include = ["mars", "mars.memory_conditions", "mars_memory"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

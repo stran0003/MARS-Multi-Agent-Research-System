@@ -77,15 +77,17 @@ def _encoding():
 
 
 def call_tokens(text: str) -> int:
-    if tokens(text) > 65536:
-        return tokens(text)
+    byte_count = tokens(text)
+    if byte_count > 524_288:
+        # Skip tokenization above 512 KiB and reserve one token per two UTF-8 bytes.
+        return (byte_count + 1) // 2
     encoding = _encoding()
     estimate = (
         len(encoding.encode(text, disallowed_special=()))
         if encoding
         else sum((len(piece.encode('utf-8')) + 1) // 2 for piece in re.findall(r'[A-Za-z0-9_]+|[^\s]', text))
     )
-    return max(estimate, (tokens(text) + 2) // 3)
+    return max(estimate, (byte_count + 2) // 3)
 
 
 @dataclass(frozen=True)

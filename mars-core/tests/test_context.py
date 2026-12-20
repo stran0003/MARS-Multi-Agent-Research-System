@@ -6,7 +6,17 @@ from types import SimpleNamespace
 
 import pytest
 from mars import api
-from mars.context import ContextBudgetExceeded, Entry, Outline, assemble, collect, prepare_call, structured, tokens
+from mars.context import (
+    ContextBudgetExceeded,
+    Entry,
+    Outline,
+    assemble,
+    call_tokens,
+    collect,
+    prepare_call,
+    structured,
+    tokens,
+)
 from mars.knowledge import KnowledgeBase
 from mars.run import Run
 from mars.store import Store
@@ -228,6 +238,24 @@ def test_coder_has_no_research_history_and_old_tool_output_is_a_pointer(memory_r
     assert {entry['id'] for entry in manifest['entries']} == {'current_call', 'memory:index'}
 
 
+def test_call_tokens_stays_smooth_across_64_kib_of_tool_schemas():
+    tool = {'type': 'function', 'function': {'name': 'read', 'parameters': {'type': 'object'}}}
+    tool_bytes = len(json.dumps(tool)) + 2  # Include the separator between tools.
+
+    def estimate(size):
+        return call_tokens(json.dumps({'tools': [tool] * (size // tool_bytes)}))
+
+    small, medium, large = (estimate(size) for size in (65_000, 66_000, 70_000))
+    assert small < medium < large < 65_536
+    assert medium - small <= 1_100
+
+
+def test_call_tokens_skips_tokenization_above_512_kib(monkeypatch):
+    monkeypatch.setattr('mars.context._encoding', lambda: pytest.fail('oversized text should skip tokenization'))
+    assert call_tokens('x' * 524_289) == 262_145
+    assert call_tokens('读' * 204_800) == 307_200  # 600 KiB in UTF-8
+
+
 @pytest.fixture
 def coding_llm(tmp_path):
     request = {'tool_output_dir': str(tmp_path / 'tool-output'), 'fixed_only': True, 'skill_entries': []}
@@ -252,12 +280,13 @@ def test_coder_keeps_multiple_recent_sources_in_128k_context(coding_llm):
     assert [m['content'] for m in packed if m['role'] == 'tool'] == [source] * 3
 
 
+# Space-separated letters cost one token each with both cl100k_base and the offline estimator.
 @pytest.mark.parametrize('prompt_size, retained', [(76300, ['check.py']), (78000, [])])
 def test_coder_reduces_read_budget_before_rejecting_large_call(coding_llm, prompt_size, retained):
     messages = [
         *read_exchange('model.py', '1\t' + 'a' * 12000),
         *read_exchange('check.py', '1\t' + 'b' * 2400),
-        {'role': 'user', 'content': 'x' * prompt_size},
+        {'role': 'user', 'content': ' x' * prompt_size},
     ]
     packed, _ = prepare_call(coding_llm, 'coder', messages, 'coder.gateway', {})
     assert [m['tool_call_id'] for m in packed if m['role'] == 'tool'] == retained
@@ -267,7 +296,7 @@ def test_coder_reduces_read_budget_before_rejecting_large_call(coding_llm, promp
 
 
 def test_coder_makes_room_for_required_skills_before_keeping_old_reads(coding_llm):
-    skill = Entry('rules', 'skill', 's' * 78000, required=True)
+    skill = Entry('rules', 'skill', ' s' * 78000, required=True)
     coding_llm._local.context_request['skill_entries'] = [skill]
     messages = [*read_exchange('model.py', '1\t' + 'a' * 2400), {'role': 'user', 'content': 'edit'}]
     packed, _ = prepare_call(coding_llm, 'coder', messages, 'coder.gateway', {})
@@ -277,7 +306,7 @@ def test_coder_makes_room_for_required_skills_before_keeping_old_reads(coding_ll
 
 
 def test_coder_reports_only_unavoidable_overflow_after_evicting_reads(coding_llm):
-    messages = [*read_exchange('model.py', '1\t' + 'a' * 12000), {'role': 'user', 'content': 'x' * 79000}]
+    messages = [*read_exchange('model.py', '1\t' + 'a' * 12000), {'role': 'user', 'content': ' x' * 79000}]
     with pytest.raises(ContextBudgetExceeded) as error:
         prepare_call(coding_llm, 'coder', messages, 'coder.gateway', {})
     assert 79000 < error.value.required_tokens < 79500

@@ -38,21 +38,20 @@ def test_general_patterns(kind, text):
 
 
 def test_portable_examples_and_dependency_versions():
-    text = '\n'.join(
-        [
-            '/Users/<user>/code',
-            '/srv/mars',
-            'http://127.0.0.1:8775/v1',
-            'host: gpu.example.invalid',
-            'user@example.org',
-            'https://github.com/git-for-windows/git/releases/download/v2.55.0.windows.5/MinGit-2.55.0.5-64-bit.zip',
-            'https://192.0.2.1/v1',
-            'API_KEY=${MODEL_KEY}',
-            'token = projects.selected.set(project)',
-            'secret = tmp_path / "secret.txt"',
-            '{"api_key": "synthetic", "password": "excluded"}',
-        ]
-    )
+    examples = [
+        '/Users/<user>/code',
+        '/srv/mars',
+        'http://127.0.0.1:8775/v1',
+        'host: gpu.example.invalid',
+        'user@example.org',
+        'https://github.com/git-for-windows/git/releases/download/v2.55.0.windows.5/MinGit-2.55.0.5-64-bit.zip',
+        'https://192.0.2.1/v1',
+        'API_KEY=${MODEL_KEY}',
+        'token = projects.selected.set(project)',
+        'secret = tmp_path / "secret.txt"',
+        '{"api_key": "synthetic", "password": "excluded"}',
+    ]
+    text = '\n'.join(examples)
     assert audit.scan_text(text, 'example.txt', []) == []
 
 
@@ -77,7 +76,12 @@ def test_scan_working_contents_all_tracked_files_and_opt_in_untracked(tmp_path, 
 
 
 def test_missing_file_and_symlink_fail_without_following(tmp_path):
-    (tmp_path / 'link').symlink_to('/unavailable')
+    try:
+        (tmp_path / 'link').symlink_to('/unavailable')
+    except OSError as exc:
+        if getattr(exc, 'winerror', None) == 1314:
+            pytest.skip('Creating symlinks requires additional Windows privileges (WinError 1314)')
+        raise
     result = audit.audit(tmp_path, ['missing', 'link'], [])
     assert [x['rule'] for x in result['findings']] == ['unreadable-or-symlink'] * 2
 

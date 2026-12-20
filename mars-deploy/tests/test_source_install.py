@@ -14,15 +14,17 @@ def test_app_package_discovery_resolves_the_server_package(tmp_path):
     config = tomllib.loads((source / 'pyproject.toml').read_text())
     discovery = config['tool']['setuptools']['packages']['find']
     assert discovery['where'] == ['server']
-    assert discovery['include'] == ['mars_app*']
+    assert discovery['include'] == ['mars_app*', 'mars_workbench*']
     # Resolve from outside the source tree and without pytest's configured pythonpath.
     program = (
         'import sys; sys.path.insert(0, sys.argv[1]); '
-        'import mars_app, mars_app.export; print(mars_app.__file__); print(mars_app.export.__file__)'
+        'import mars_app, mars_app.export, mars_workbench; '
+        'print(mars_app.__file__); print(mars_app.export.__file__); print(mars_workbench.__file__)'
     )
     result = subprocess.run(
         [sys.executable, '-c', program, str(source / discovery['where'][0])],
         cwd=tmp_path,
+        check=False,
         capture_output=True,
         text=True,
         timeout=60,
@@ -31,6 +33,7 @@ def test_app_package_discovery_resolves_the_server_package(tmp_path):
     assert result.stdout.splitlines() == [
         str(source / 'server/mars_app/__init__.py'),
         str(source / 'server/mars_app/export/__init__.py'),
+        str(source / 'server/mars_workbench/__init__.py'),
     ]
 
 

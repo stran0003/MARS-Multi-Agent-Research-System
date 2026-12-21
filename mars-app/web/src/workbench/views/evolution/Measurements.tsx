@@ -17,10 +17,24 @@ function changeLabel(baseline: number, delta: number) {
 }
 
 export function Measurements({ selection, onSelect, direction, t }: Props) {
-  const { row, stage, dataset, metric, datasets, metrics } = selection
+  const { row, stage, dataset, metric, datasets, metrics, checks = {}, errors = [] } = selection
   const result = compare(row, metric)
   const arrow = /^(lower|min|minimize)$/i.test(direction) ? '↓' : /^(higher|max|maximize)$/i.test(direction) ? '↑' : ''
   return <section className="evo-measures">
+    {errors.length > 0 && <div className="evo-errors" role="alert">
+      {errors.map(issue => <div key={issue.stage + ':' + issue.dataset}>
+        <strong>{stageLabel(issue.stage, t)}{t('失败', ' failed')} · {issue.dataset}</strong>
+        <div>{issue.error}</div>
+      </div>)}
+    </div>}
+    {Object.entries(checks).map(([name, fields]) => <div className="evo-results evo-fields" key={name}>
+      <table>
+        <caption>{t('检查结果', 'Checks')} · {name}</caption>
+        <tbody>{Object.entries(fields).map(([key, value]) =>
+          <tr key={key}><th scope="row">{key}</th><td>{String(value)}</td></tr>
+        )}</tbody>
+      </table>
+    </div>)}
     <div className="evo-row">
       <h2>{t('逐种子配对实测', 'Paired measurements')}</h2>
       <div className="segmented">

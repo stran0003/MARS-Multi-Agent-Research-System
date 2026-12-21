@@ -1,7 +1,7 @@
 import type { Proposal, Source, SourceRef, Translate, RunSummary } from '../types';
 
 export const sourceKey = (row: SourceRef) => row.round_id + ':' + row.source_id;
-export const proposalKey = (row: Proposal) => row.round_id + ':' + row.proposal_id;
+export const proposalKey = (row: Pick<Proposal, 'round_id' | 'proposal_id'>) => row.round_id + ':' + row.proposal_id;
 
 export function citedBy(row: Source, plans: Proposal[]) {
   return plans.flatMap(plan => {

@@ -71,6 +71,10 @@
 .evo-history > p code { display: block; color: var(--muted); }
 
 .evo-measures .segmented button { padding-inline: 10px; }
+.evo-errors { display: grid; gap: 8px; margin-bottom: 12px; padding: 10px; color: var(--rose); background: var(--rose-bg); border-left: 3px solid currentColor; overflow-wrap: anywhere; }
+.evo-fields { margin-bottom: 16px; }
+.evo-fields caption { text-align: left; font-weight: 600; }
+.evo-fields :is(th, td) { padding-block: 4px; white-space: normal; overflow-wrap: anywhere; }
 .evo-selectors { margin-block: 15px; font-size: 13px; }
 .evo-selectors select { max-width: 44%; }
 .evo-selectors span { margin-left: auto; }

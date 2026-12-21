@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import math
 import re
 from collections import Counter
 from pathlib import Path
 
 from ..domain.identity import CandidateRef, RunRef
 from ..domain.models import EvolutionGraph
+from .legacy_artifacts_git import git_files
 from .legacy_artifacts_io import Reader, obj, rows, text
 from .legacy_artifacts_measurements import Measurements
 
@@ -22,15 +24,20 @@ def _diff(reader: Reader, folder: Path, node: dict) -> list[dict]:
     """Return a bounded preview of changed lines from the submitted version only."""
     if not node["commit"] or not node["base_commit"]:
         return []
-    saved = obj(reader.load(folder / "diff.json"))
-    if not saved:
-        return []
-    if any(saved.get(key) != node[key] for key in ("commit", "base_commit")):
-        reader.warnings.append("Skipped mismatched code changes")
-        return []
+    path = folder / "diff.json"
+    if path.exists() or path.is_symlink():
+        saved = obj(reader.load(path))
+        if not saved:
+            return []
+        if any(saved.get(key) != node[key] for key in ("commit", "base_commit")):
+            reader.warnings.append("Skipped mismatched code changes")
+            return []
+        files = rows(saved.get("files"))
+    else:
+        files = git_files(reader, node["base_commit"], node["commit"])
     preview = []
     remaining = 16384
-    for file in rows(saved.get("files"))[:12]:
+    for file in files[:12]:
         name = text(file.get("path"))
         if len(name) > 240 or ".." in name or not re.fullmatch(r"(?:[\w.-]+/)*[\w.-]+", name):
             continue
@@ -42,10 +49,11 @@ def _diff(reader: Reader, folder: Path, node: dict) -> list[dict]:
                 continue
             if len(line) > 512 or _SENSITIVE.search(line):
                 line = line[0] + " […]"
-            if len(lines) == 80 or len(line) + 1 > remaining:
+            size = len(line.encode("utf-8", errors="replace")) + 1
+            if len(lines) == 80 or size > remaining:
                 break
             lines.append(line)
-            remaining -= len(line) + 1
+            remaining -= size
         if lines:
             preview.append({"path": name, "patch": "\n".join(lines)})
     return preview
@@ -77,20 +85,47 @@ def _origin(route: dict, proposals: list[dict], record: dict, iteration: int) ->
         if any(submitted[0][key] != record.get(key) for key in ("branch", "commit") if key in submitted[0]):
             return None
     proposal = obj(route.get("proposal"))
-    reference = text(obj(route.get("proposal_ref")).get("reference"))
-    pid = text(proposal.get("id")) or text(route.get("proposal_id")) or text(route.get("id"))
+    ref = obj(route.get("proposal_ref"))
+    reference = text(ref.get("reference"))
+    pid = text(ref.get("id")) or text(proposal.get("id")) or text(route.get("proposal_id")) or text(route.get("id"))
+    round_id = "r" + str(route["proposal_round"]).removeprefix("r") if "proposal_round" in route else ""
     matches = []
     for plan in proposals:
-        if plan["proposal_id"] != pid or not plan["handoff"]:
-            continue
-        if proposal and not all(plan["handoff"].get(key) == value for key, value in proposal.items()):
+        if plan["proposal_id"] != pid or (round_id and round_id != plan["round_id"]):
             continue
         if reference and plan["reference"] != reference:
             continue
-        if "proposal_round" in route and str(route["proposal_round"]).removeprefix("r") != plan["round_id"][1:]:
-            continue
         matches.append(plan)
+    if not matches:
+        for source in (ref, proposal):
+            if pid and text(source.get("id")) == pid and text(source.get("title")):
+                return {"round_id": round_id or "r0", "proposal_id": pid, "title": text(source["title"])}
+    if len(matches) > 1:
+        handed = [plan for plan in matches if plan["handoff"]]
+        if len(handed) == 1:
+            return handed[0]
+        matches = [plan for plan in handed if proposal and all(
+            proposal.get(key) == value for key, value in plan["handoff"].items()
+        )]
     return matches[0] if len(matches) == 1 else None
+
+
+def _checks(evidence: dict) -> dict:
+    checks = {}
+    for name, report in obj(evidence.get("checks")).items():
+        fields = {}
+        for key, value in obj(report).items():
+            if isinstance(value, (bool, int)) or (isinstance(value, float) and math.isfinite(value)):
+                fields[key] = value
+            elif isinstance(value, str) and value.strip():
+                fields[key] = value[:512]
+            if len(fields) == 64:
+                break
+        if fields:
+            checks[name] = fields
+        if len(checks) == 12:
+            break
+    return checks
 
 
 def _attempts(reader: Reader, folder: Path | None, record: dict) -> list[dict]:
@@ -210,6 +245,17 @@ def evolution(reader: Reader, ref: RunRef, proposals: list[dict]) -> EvolutionGr
             evidence = evidence or obj(reader.load(folder / "measurement.json"))
             if "verify" not in evidence:
                 evidence = {**evidence, "verify": obj(reader.load(folder / "acceptance.json"))}
+        if reused:
+            evidence = {}
+        if not node["status"]:
+            node["status"] = "screen_failed" if evidence.get("screen_passed") is False else text(record.get("result_level"))
+        node["checks"] = _checks(evidence)
+        node["stage_errors"] = [
+            {"stage": stage, "dataset": dataset, "error": error}
+            for stage in ("screen", "verify")
+            for dataset, result in obj(evidence.get(stage)).items()
+            if obj(result).get("ok") is False and (error := text(result.get("error")))
+        ]
         node["measurements"] = [] if reused else ledger.for_candidate(node, evidence)
     # Parents outside this run are references, never fabricated local iterations.
     for edge in edges:

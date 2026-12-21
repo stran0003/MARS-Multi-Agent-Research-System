@@ -3,6 +3,7 @@
 import hashlib
 import json
 import logging
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -267,6 +268,86 @@ def test_dag_keeps_cross_route_parents_and_only_pairs_matching_seeds(project):
     assert results["drift"]["status"] == "conflict" and not results["drift"]["pairs"]
     assert [p["seed"] for p in results["test"]["pairs"]] == [1, 2]
     assert [p["delta"]["accuracy"] for p in results["test"]["pairs"]] == pytest.approx([0.25, 0.25])
+
+
+def evolution_node(project, candidate):
+    client, prefix, _ = project
+    graph = body(client.get(prefix + "/runs/forest/evolution"))["data"]
+    return next(row for row in graph["nodes"] if row["id"] == candidate)
+
+
+def test_evolution_binding_diff(project):
+    _, _, run = project
+    repo = run.parent.parent / "workspace/bindings/abcd1234/base"
+    repo.mkdir(parents=True)
+
+    def git(*args, data=None):
+        return subprocess.check_output(["git", "-C", str(repo), *args], input=data).decode().strip()
+
+    def snapshot(content):
+        write(repo / "src/leaf.py", content)
+        git("add", ".")
+        identity = "Test <test@example.org> 1700000000 +0000"
+        data = f"tree {git('write-tree')}\nauthor {identity}\ncommitter {identity}\n\nfixture\n"
+        return git("hash-object", "-w", "-t", "commit", "--stdin", data=data.encode())
+
+    git("init", "-q")
+    base = snapshot("old\n")
+    write(repo / ".env", "hidden\n")
+    commit = snapshot("new\nAPI_KEY=hidden\n")
+    write(repo / "src/leaf.py", "unsubmitted\n")
+    folder = run / "step2/A/i1"
+    write(folder / "record.json", {"branch": "cand/alpha", "base_commit": base, "commit": commit})
+    expected = [{"path": "src/leaf.py", "patch": "-old\n+new\n+ […]"}]
+    write(run / "execution.json", {"binding_id": "abcd1234"})
+    assert evolution_node(project, "alpha")["diff"] == expected
+    write(run / "execution.json", {"binding_id": "../abcd1234"})
+    assert evolution_node(project, "alpha")["diff"] == []
+    write(run / "contract.yaml", {"execution": {"binding_id": "abcd1234"}})
+    assert evolution_node(project, "alpha")["diff"] == expected
+    write(folder / "diff.json", {"commit": "wrong"})
+    assert evolution_node(project, "alpha")["diff"] == []
+
+
+def test_evolution_route_origins(project):
+    _, _, run = project
+    (run / "step2/routes_final.json").unlink()
+    routes = [
+        {"id": "A", "proposal": {"id": "P", "title": "Final", "runtime": 2}, "proposal_round": 1},
+        {"id": "B", "proposal_ref": {"id": "G0_1", "title": "New", "reference": "generated"}},
+    ]
+    write(run / "step2/families.json", routes)
+    assert evolution_node(project, "alpha")["origin"]["round_id"] == "r1"
+    assert evolution_node(project, "beta")["origin"] == {"round_id": "r0", "proposal_id": "G0_1", "title": "New"}
+    routes[0]["proposal_round"] = 9
+    routes[1]["history"] = [{"iteration": 1, "branch": "cand/other"}]
+    write(run / "step2/families.json", routes)
+    assert evolution_node(project, "alpha")["origin"]["round_id"] == "r9"
+    assert evolution_node(project, "beta")["origin"] is None
+
+
+def test_evolution_failed_screen(project):
+    _, _, run = project
+    fields = {"params": 19378, "peak_kib": 87.2, "ok": True, "mode": "fast", "delay": 0}
+    evidence = {
+        "checks": {"build": {**fields, "raw": [1], "detail": {}}},
+        "screen_passed": False,
+        "screen": {"trial": {"ok": False, "error": "Guard failed"}, "other": {"ok": True, "error": "ignore"}},
+        "verify": {"test": {"ok": False, "error": "Timed out"}},
+    }
+    path = run / "step2/A/i1/record.json"
+    record = {"branch": "cand/alpha", "result_level": "partial", "evidence": evidence}
+    write(path, record)
+    node = evolution_node(project, "alpha")
+    assert node["status"] == "screen_failed" and node["measurements"] == []
+    assert node["checks"] == {"build": fields}
+    assert node["stage_errors"] == [
+        {"stage": "screen", "dataset": "trial", "error": "Guard failed"},
+        {"stage": "verify", "dataset": "test", "error": "Timed out"},
+    ]
+    evidence.pop("screen_passed")
+    write(path, record)
+    assert evolution_node(project, "alpha")["status"] == "partial"
 
 
 def test_evolution_diff_is_bounded_redacted_and_commit_specific(project):

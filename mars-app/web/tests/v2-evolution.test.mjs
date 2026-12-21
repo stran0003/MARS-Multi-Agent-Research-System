@@ -60,6 +60,36 @@ test('an empty evolution view links to evidence and distinguishes a spent budget
   app.unmount()
 })
 
+test('failed stages and check values stay visible without paired measurements', () => {
+  const selection = scopeFor({
+    ...candidate, measurements: [],
+    stage_errors: [{stage: 'screen', dataset: 'trial', error: 'Guard failed'},
+      {stage: 'verify', dataset: 'holdout', error: 'Timed out'}],
+    checks: {build: {params: 19378, peak_kib: 87.2, delay: 0, enabled: false}},
+  }, 'score')
+  const html = renderToStaticMarkup(createElement(Measurements, {selection, t, direction: ''}))
+  assert.match(html, /role="alert".*筛选失败 · trial.*Guard failed.*复验失败 · holdout.*Timed out/)
+  assert.match(html, /检查结果 · build.*params.*19378.*peak_kib.*87\.2.*delay.*>0<.*enabled.*false/)
+})
+
+test('a generated proposal link opens its exact round even before a draft is indexed', () => {
+  const origin = {round_id: 'r0', proposal_id: 'G0_1', title: 'Generated plan'}
+  const node = {...candidate, origin, commit: 'abcd1234'}
+  let destination
+  const changes = create(createElement(Changes, {node, t, navigate: (...args) => { destination = args }}))
+  changes.root.findAllByType('button').find(b => b.children.includes('G0_1')).props.onClick()
+  assert.deepEqual(destination, ['proposals', 'r0:G0_1'])
+  changes.unmount()
+  const workbenchApi = {
+    runPath: () => '/run',
+    useQuery: path => ({data: path.endsWith('/evolution') ? {nodes: [node]} :
+      {proposals: [{...origin, round_id: 'r1', title: 'Other round'}]}}),
+  }
+  const View = harness({realReact: true, workbenchApi}).load('workbench/views/ProposalsView.tsx').default
+  const html = renderToStaticMarkup(createElement(View, {target: destination[1], t, run: {}}))
+  assert.match(html, /<dialog.*提案对照 · G0_1.*Generated plan.*abcd1234/)
+})
+
 test('DAG keeps both parents and routes skip edges between cards, without selecting siblings', () => {
   const graph = {
     nodes: [candidate, { id: 'base', kind: 'baseline' },

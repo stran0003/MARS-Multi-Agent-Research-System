@@ -6,8 +6,13 @@ import { Drawer, Icon, Notice, Raw, roundLabel, roundsOf } from '../ui';
 import { pendingChoices, proposalKey, sourceKey } from './evidence';
 import './evidence.css';
 
-function ProposalDetail({item, close, pid, rid, version, navigate, t}: ViewProps & {item: Proposal; close: () => void}) {
+function ProposalDetail({item: plan, selected, close, pid, rid, version, navigate, t}: ViewProps & {
+  item?: Proposal; selected: string; close: () => void;
+}) {
   const lineage = useQuery<Graph>(runPath(pid,rid) + '/evolution',version);
+  const origin = lineage.data?.nodes.find(n => n.origin && proposalKey(n.origin) === selected)?.origin;
+  const item: Proposal | null | undefined = plan ?? (origin && {...origin, citations: []});
+  if (!item) return null;
   const commits = lineage.data?.nodes.filter(n => n.origin?.proposal_id === item.proposal_id && n.origin.round_id === item.round_id);
   const revised = item.handoff || item.revised;
   const links = item.citations?.filter(entry => entry.source);
@@ -148,6 +153,6 @@ export default function ProposalsView(props: ViewProps) {
         </div>
       </section>;
     })}
-    {detail && <ProposalDetail {...props} item={detail} close={() => select(undefined)} />}
+    {selected && <ProposalDetail {...props} selected={selected} item={detail} close={() => select(undefined)} />}
   </>;
 }

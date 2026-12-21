@@ -31,6 +31,8 @@ export interface EvoNode {
   commit?: string
   base_commit?: string
   measurements?: Measurement[]
+  checks?: Record<string, Record<string, number | boolean | string>>
+  stage_errors?: { stage: Stage; dataset: string; error: string }[]
   origin?: { round_id: string; proposal_id: string; title: string } | null
   diff?: { path: string; patch: string }[]
 }
@@ -59,7 +61,8 @@ export function scopeFor(node: EvoNode, primary: string, preference: Partial<Sco
   ])) : []
   const metric = preference.metric && metrics.includes(preference.metric) ? preference.metric
     : metrics.includes(primary) ? primary : metrics[0] || primary
-  return { row, stage, dataset: row?.dataset ?? '', metric, metrics, datasets: stageRows.map(r => r.dataset) }
+  return { row, stage, dataset: row?.dataset ?? '', metric, metrics, datasets: stageRows.map(r => r.dataset),
+    checks: node.checks, errors: node.stage_errors }
 }
 
 function median(values: number[]) {

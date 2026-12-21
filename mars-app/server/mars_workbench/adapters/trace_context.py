@@ -13,8 +13,12 @@ def identifier(value) -> str:
     return value if isinstance(value, str) and 0 < len(value) <= 256 else ''
 
 
+def recorded_prompt(action: dict):
+    return action.get('prompt') or action.get('messages') or mapping(action.get('inputs')).get('messages')
+
+
 def messages(action: dict) -> list[dict]:
-    prompt = action.get('prompt') or action.get('messages') or mapping(action.get('inputs')).get('messages')
+    prompt = recorded_prompt(action)
     if isinstance(prompt, str):
         return [{'role': 'user', 'content': prompt}]
     return objects(prompt)

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Translate } from './types';
+import { isRunning } from './studyStatus';
 
 const paths = {
   system: 'M3 3h7v6H3zM14 15h7v6h-7zM3 15h7v6H3zM6.5 9v6m0-3h11v3',
@@ -9,6 +10,7 @@ const paths = {
   trace: 'M3 4h10v4H3zM7 11h13v3H7zM12 17h7v3h-7z',
   memory: 'M4 6c0-5 16-5 16 0s-16 5-16 0v12c0 5 16 5 16 0V6M4 12c0 5 16 5 16 0',
   plus: 'M12 4v16M4 12h16',
+  trash: 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7',
   panel: 'M3 4h18v16H3zM9 4v16',
   down: 'm6 9 6 6 6-6',
   next: 'm9 6 6 6-6 6',
@@ -59,7 +61,7 @@ export function Drawer({title, close, t, children, wide = false}: {
   </dialog>;
 }
 
-export function CopyButton({text, t}: {text: string; t: Translate}) {
+export function CopyButton({text, t, label}: {text: string; t: Translate; label?: string}) {
   const [status, setStatus] = useState('');
   useEffect(() => {
     if (!status) return;
@@ -75,7 +77,7 @@ export function CopyButton({text, t}: {text: string; t: Translate}) {
     }
   }
   return <button type="button" className="btn" onClick={copy} aria-live="polite">
-    {status || t('复制诊断信息', 'Copy diagnostics')}
+    {status || label || t('复制诊断信息', 'Copy diagnostics')}
   </button>;
 }
 
@@ -96,6 +98,6 @@ export function stateLabel(state: string, t: Translate) {
   if (['failed', 'error'].includes(state)) return [t('失败', 'Failed'), 'rose'];
   if (['awaiting_approval', 'waiting_approval'].includes(state)) return [t('待确认', 'Review'), 'amber'];
   if (['interrupted', 'stopped', 'paused'].includes(state)) return [t('已暂停', 'Paused'), 'amber'];
-  if (['running', 'step1', 'step2', 'starting', 'waiting_model', 'queued'].includes(state)) return [t('运行中', 'Running'), 'blue'];
+  if (isRunning({state})) return [t('运行中', 'Running'), 'blue'];
   return [state, 'muted'];
 }

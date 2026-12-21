@@ -72,11 +72,12 @@
 .tr-entry[data-selected=true] { background: var(--blue-bg); border-inline-start-color: var(--blue); }
 .tr-entry-line { display: flex; align-items: center; gap: 18px; padding: 0 17px 0 14px; font-size: 13px; }
 .tr-call {
-  display: grid; flex: 1; text-align: left; align-items: center;
+  display: grid; flex: 1; min-width: 0; text-align: left; align-items: center;
   grid-template-columns: 44px 74px minmax(160px, 1fr) minmax(120px, .8fr) 70px 86px;
   gap: 10px; padding: 12px 0; scroll-margin-top: 65px;
 }
-.tr-call b { font-size: 14px; }
+.tr-call b { min-width: 0; font-size: 14px; }
+.tr-call small { display: block; font-size: 12px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tr-call b span { margin-left: 10px; color: var(--muted); font-size: 12px; font-weight: 500; }
 .tr-call time, .tr-num, .tr-name { color: var(--muted); }
 .tr-duration, .tr-status { text-align: right; }
@@ -110,6 +111,15 @@
 .tr-dialog .tr-tool { margin-bottom: 12px; }
 .tr-dialog .wb-raw { margin-top: 16px; }
 .tr-dialog .muted { margin-top: 9px; font-size: 13px; }
+.tr-error { color: var(--rose); background: var(--rose-bg); padding: 12px; border-radius: 8px; margin-bottom: 16px; }
+.tr-content { padding-bottom: 18px; border-bottom: 1px solid var(--border); margin-bottom: 16px; }
+.tr-output-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.tr-output-head h3 { margin: 0; }
+.tr-content details { margin-top: 8px; border: 1px solid var(--border); border-radius: 8px; }
+.tr-content summary { padding: 9px 12px; font-weight: 600; font-size: 13px; cursor: pointer; }
+.tr-error pre, .tr-content pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 36dvh; overflow: auto; margin: 6px 0 0; font: 13px/1.65 monospace; }
+.tr-content pre { background: var(--soft); padding: 12px; border-radius: 7px; }
+.tr-content details pre { margin: 0; }
 .tr-dup { font-size: 13px; padding: 9px 0; border-top: 1px solid var(--border); }
 .tr-totals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 19px 0; }
 .tr-totals > div { color: var(--muted); font-size: 13px; }

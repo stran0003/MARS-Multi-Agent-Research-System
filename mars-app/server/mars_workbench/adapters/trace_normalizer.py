@@ -8,9 +8,11 @@ from collections import defaultdict
 from pathlib import Path
 
 from ..domain.identity import RunRef
-from ..domain.models import Projection, TracePage
+from ..domain.models import NotFound, Projection, TracePage
 from .legacy_artifacts_io import Reader, finite_number, obj
-from .trace_context import audit_context, identifier, link_tools, messages
+from .trace_context import audit_context, identifier, link_tools, messages, recorded_prompt
+
+_CONTENT_LIMIT = 200_000
 
 
 def _unique(pairs) -> dict:
@@ -145,7 +147,13 @@ def _combine(reader: Reader, actions: list[dict], run_id: str):
             yield data
 
 
-def _call(reader: Reader, data: dict, seen: set[str], run_id: str) -> dict:
+def _readable(value) -> str:
+    if value is None:
+        return ''
+    return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, indent=2)
+
+
+def _call(reader: Reader, data: dict, seen: set[str]) -> dict:
     activity_id = identifier(data.get('activity_id'))
     native = identifier(data.get('call_id'))
     key = native or activity_id or f'log:{data["log_line"]}'
@@ -155,16 +163,16 @@ def _call(reader: Reader, data: dict, seen: set[str], run_id: str) -> dict:
         while key in seen:
             key += ':duplicate'
     seen.add(key)
-    name = _manifest(data, run_id)
-    manifest = obj(reader.load(f'context/{name}')) if name else {}
     result = {
         'call_id': key,
         'activity_id': activity_id,
-        'context': audit_context(data, manifest),
+        'error': _readable(data.get('error'))[:400],
         'tools': [],
     }
     for field in ('role', 'tag', 'model', 'status', 'family', 'subject'):
         result[field] = identifier(data.get(field))
+    if not result['status'] and (data.get('ok') is False or result['error']):
+        result['status'] = 'failed'
     for field in ('event_line', 'log_line', 'iteration', 'round', 'input_tokens', 'output_tokens', 'cached_tokens'):
         value = data.get(field)
         result[field] = value if type(value) is int and value >= 0 else None
@@ -174,8 +182,8 @@ def _call(reader: Reader, data: dict, seen: set[str], run_id: str) -> dict:
     return result
 
 
-def trace_page(run: Path, ref: RunRef, cursor: int = 0, limit: int = 50) -> Projection[TracePage]:
-    reader = Reader(run)
+def _records(reader: Reader, run_id: str):
+    """Assign call IDs in log order before either sorting a page or looking up a detail."""
     actions, tools = [], []
     for action in _activities(reader):
         if name := _tool_name(action):
@@ -193,7 +201,53 @@ def trace_page(run: Path, ref: RunRef, cursor: int = 0, limit: int = 50) -> Proj
         elif action.get('call_id') or messages(action) or (action.get('model') and action.get('transport')):
             actions.append(action)
     seen = set()
-    calls = [(_call(reader, data, seen, ref.run_id), data) for data in _combine(reader, actions, ref.run_id)]
+    records = ((_call(reader, data, seen), data) for data in _combine(reader, actions, run_id))
+    return records, tools
+
+
+def trace_call_detail(run: Path, ref: RunRef, call_id: str) -> Projection[dict]:
+    reader = Reader(run)
+    records, _ = _records(reader, ref.run_id)
+    for row, data in records:
+        if row['call_id'] != call_id:
+            continue
+        detail = {key: row[key] for key in ('call_id', 'role', 'tag', 'model', 'status')}
+        prompt = recorded_prompt(data)
+        output = _readable(data.get('output'))
+        truncated = len(output) > _CONTENT_LIMIT
+        if isinstance(prompt, list):
+            blocks = []
+            for message in prompt:
+                role = identifier(obj(message).get('role')) or 'unknown'
+                content = _readable(obj(message).get('content', message))
+                block = {'role': role, 'content': content[:_CONTENT_LIMIT]}
+                if len(content) > _CONTENT_LIMIT:
+                    block['truncated'] = truncated = True
+                blocks.append(block)
+            detail['prompt'] = blocks
+        else:
+            text = _readable(prompt)
+            detail['prompt'] = text[:_CONTENT_LIMIT]
+            truncated = truncated or len(text) > _CONTENT_LIMIT
+        detail.update(
+            output=output[:_CONTENT_LIMIT],
+            error=_readable(data.get('error')),
+            reasoning=_readable(data.get('reasoning') or data.get('reasoning_content')),
+            truncated=truncated,
+            raw=data,
+        )
+        return Projection(detail, list(dict.fromkeys(reader.warnings)))
+    raise NotFound('调用记录不存在')
+
+
+def trace_page(run: Path, ref: RunRef, cursor: int = 0, limit: int = 50) -> Projection[TracePage]:
+    reader = Reader(run)
+    records, tools = _records(reader, ref.run_id)
+    calls = list(records)
+    for row, data in calls:
+        name = _manifest(data, ref.run_id)
+        manifest = obj(reader.load(f'context/{name}')) if name else {}
+        row['context'] = audit_context(data, manifest)
     calls.sort(key=lambda pair: pair[0]['started'] or pair[0]['ts'] or 0)
     link_tools(calls, tools, reader.warnings)
     stop = cursor + limit

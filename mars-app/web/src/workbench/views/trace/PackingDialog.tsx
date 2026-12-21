@@ -1,11 +1,13 @@
 import { useEffect, useRef } from 'react'
-import { Icon, Raw } from '../../ui'
+import { useQuery } from '../../api'
+import { CopyButton, Icon, Raw } from '../../ui'
 import type { Translate } from '../../types'
-import { format, savings, time, title, type Row } from './model'
+import { format, savings, time, title, type CallDetail, type Row } from './model'
 import { RoleChart } from './Overview'
 import { ToolLinks } from './Timeline'
 
 interface Props {
+  path: string
   row: Row
   rows: Row[]
   close: () => void
@@ -25,10 +27,37 @@ const materials = new Map<string, [string, string]>([
   ['literature', ['文献', 'Literature']],
 ])
 
-export function PackingDialog({row, rows, close, select, jump, callNumbers, t}: Props) {
+function CallContent({detail, t}: {detail: CallDetail, t: Translate}) {
+  const {prompt, output, reasoning} = detail
+  return <div className="tr-content">
+    <div className="tr-output-head">
+      <h3>{t('模型输出', 'Model output')}</h3>
+      {output && <CopyButton text={output} t={t} label={t('复制输出', 'Copy output')}/>}
+    </div>
+    {output ? <pre>{output}</pre> : <p className="muted">{t('未记录模型输出', 'No output recorded')}</p>}
+    {reasoning && <details>
+      <summary>{t('思考过程', 'Reasoning')}</summary>
+      <pre>{reasoning}</pre>
+    </details>}
+    <h3>{t('发送给模型的输入', 'Prompt')}</h3>
+    {!prompt.length ? <p className="muted">{t('未记录输入', 'No prompt recorded')}</p>
+      : typeof prompt === 'string' ? <pre>{prompt}</pre>
+      : prompt.map((message, i) => <details key={i}>
+          <summary>{message.role} · #{i + 1}</summary>
+          <pre>{message.content}</pre>
+        </details>)}
+    {detail.truncated && <p className="muted">{t('超长内容仅显示前 200,000 字符。完整内容见原始记录。',
+      'Long blocks show the first 200,000 characters. See the raw record for the full text.')}</p>}
+  </div>
+}
+
+export function PackingDialog({path, row, rows, close, select, jump, callNumbers, t}: Props) {
   const ref = useRef<HTMLDialogElement>(null)
   const index = rows.indexOf(row)
   const {call} = row
+  const {data: detail, loading, error, refresh} = useQuery<CallDetail>(
+    path + '/trace/calls/' + encodeURIComponent(call.call_id))
+  const failure = detail?.error ?? call.error
   const context = call.context
   const saved = savings(context)
   useEffect(() => {
@@ -36,18 +65,28 @@ export function PackingDialog({row, rows, close, select, jump, callNumbers, t}: 
     dialog.showModal()
     return () => dialog.close()
   }, [])
-  useEffect(() => { if (ref.current) ref.current.scrollTop = 0 }, [row.number])
+  useEffect(() => { if (ref.current) ref.current.scrollTop = 0 }, [call.call_id])
   return <dialog ref={ref} className="tr-dialog" onCancel={close} aria-labelledby="tr-packing"
     onClick={e => { if (e.target === ref.current) close() }}>
     <header>
-      <h2 id="tr-packing">{t('拼接明细', 'Packing details')} · #{row.number} {title(row, t)}</h2>
+      <h2 id="tr-packing">{t('调用详情', 'Call details')} · #{row.number} {title(row, t)}</h2>
       <button type="button" className="icon-btn" disabled={index < 1} onClick={() => select(rows[index - 1])}
         aria-label={t('上一次调用', 'Previous call')}>←</button>
       <button type="button" className="icon-btn" disabled={index + 1 === rows.length} onClick={() => select(rows[index + 1])}
         aria-label={t('下一次调用', 'Next call')}>→</button>
       <button type="button" className="icon-btn" onClick={close} aria-label={t('关闭', 'Close')}><Icon name="close"/></button>
     </header>
-    <section key={row.number}>
+    <section key={call.call_id}>
+      {failure && <div className="tr-error" role="alert">
+        <b>{t('失败原因', 'Error')}</b>
+        <pre>{failure}</pre>
+      </div>}
+      {loading && <p role="status">{t('正在读取调用详情…', 'Loading call details…')}</p>}
+      {error && <p role="status">{t('详情读取失败，当前仅显示列表摘要。', 'Could not load details. Showing the summary.')}
+        {' '}<button className="btn" type="button" onClick={refresh}>{t('重试', 'Retry')}</button>
+      </p>}
+      {detail && <CallContent detail={detail} t={t}/>}
+      <h3>{t('拼接明细', 'Packing details')}</h3>
       <div className="tr-caption">
         <b>{call.model || '—'} · {time(call)}</b>
         <span>{t('输入', 'Input')} {format(call.input_tokens)} · {t('输出', 'Output')} {format(call.output_tokens)} Token</span>
@@ -79,7 +118,7 @@ export function PackingDialog({row, rows, close, select, jump, callNumbers, t}: 
         <h3>{t('工具调用', 'Tools')}</h3>
         {row.tools.map(tool => <ToolLinks key={tool.tool_id} tool={tool} t={t} callNumbers={callNumbers} jump={jump}/>)}
       </>}
-      <Raw value={call} t={t}/>
+      <Raw value={detail?.raw ?? call} t={t}/>
     </section>
   </dialog>
 }

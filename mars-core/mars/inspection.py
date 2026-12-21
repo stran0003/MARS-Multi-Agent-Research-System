@@ -253,7 +253,7 @@ def final_proposals(run):
 
 def research_summary(root, run):
     """Facts come from saved fields, never from a model's interpretation of debate prose."""
-    from mars.activity import notices, events
+    from mars.activity import events, notices
 
     def saved(name, default=None):
         return load(run / name) if (run / name).is_file() else ({} if default is None else default)
@@ -414,7 +414,7 @@ def compact(value, *, chars=1200, count=24, location=''):
 
 
 def available_answer(summary):
-    from mars.presentation import public_text, number
+    from mars.presentation import number, public_text
 
     if not summary:
         return '本次问答已到等待或读取上限，尚未查到足够记录。'
@@ -438,7 +438,7 @@ def available_answer(summary):
 
 def fact_blocks(summary):
     """The model selects relevant blocks; identity, counts, outcomes and causes stay deterministic."""
-    from mars.presentation import public_text, number
+    from mars.presentation import number, public_text
 
     if not summary:
         return {}
@@ -517,7 +517,7 @@ def fact_blocks(summary):
 
     def names(value):
         for p in proposals:
-            value = re.sub(r'(?<!\w)' + re.escape(p['id']) + r'(?!\w)', lambda _: p['title'], value)
+            value = re.sub(r'(?<!\w)' + re.escape(p['id']) + r'(?!\w)', lambda _, row=p: row['title'], value)
         return public_text(value)
 
     return {key: names(value) for key, value in blocks.items()}
@@ -563,6 +563,13 @@ def read(
             ],
             'remaining_requests': max(0, len(queries) - 12),
         }
+    if topic in {'source', 'artifact'}:
+        from mars.source_reader import read_source
+
+        scope = Scope(root)
+        path = options.get('path', '')
+        if topic == 'source' or (path and not (scope.root / path).is_relative_to(scope.runs)):
+            return read_source(scope, path, max_chars=options.get('max_chars', 16000))
     if topic == 'memory_library':
         from mars.memory_library import read_entry
 

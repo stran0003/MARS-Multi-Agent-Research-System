@@ -28,6 +28,9 @@ class RunSummary:
     job_id: JobId | None = None
     pause_reason: str | None = None
     error_detail: str | None = None
+    stop_reason: str | None = None
+    result_level: str | None = None
+    running: bool = False
 
 
 @dataclass(frozen=True, slots=True)

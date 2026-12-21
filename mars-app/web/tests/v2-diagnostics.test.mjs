@@ -27,6 +27,8 @@ test('study deletion is protected, tied to the displayed run, and requires a sec
   act(() => app.update(panel('running')));
   assert.ok(button(app, '删除研究').props.disabled);
   assert.match(text(app.root), /请先暂停并中断运行后再删除/);
+  act(() => app.update(panel('awaiting_approval', {run: {state: 'awaiting_approval', running: true, approval: {id: 'p'}}})));
+  assert.ok(button(app, '删除研究').props.disabled);
   for (const state of ['paused', 'failed', 'completed', 'awaiting_approval']) {
     act(() => app.update(panel(state)));
     assert.equal(button(app, '删除研究').props.disabled, false);
@@ -145,6 +147,67 @@ test('a paused run explains the failure and links to model settings or the trace
     app.update(notice(run));
     assert.equal(app.toJSON(), null);
   }
+  app.unmount();
+});
+
+test('the notice exposes resume and status even without a pause reason and protects read-only runs', () => {
+  const { RunNotice } = harness({realReact: true}).load('workbench/RunNotice.tsx');
+  const visits = [];
+  const notice = (state, readOnly = false) => el(RunNotice, {
+    run: {state}, readOnly, t, openControls: action => visits.push(action),
+  });
+  const app = create(notice('interrupted'));
+  button(app, '继续研究').props.onClick();
+  app.update(notice('stopped'));
+  button(app, '查看状态').props.onClick();
+  button(app, '继续研究').props.onClick();
+  assert.deepEqual(visits, ['resume', undefined, 'resume']);
+  app.update(notice('stopped', true));
+  assert.equal(button(app, '继续研究'), undefined);
+  assert.ok(button(app, '查看状态'));
+  app.unmount();
+});
+
+test('quick actions open the existing confirmation before submitting a resume or deletion', async () => {
+  const calls = [];
+  const workbenchApi = harness({realReact: true, transport: async (path, options) => {
+    calls.push([options.method, path]);
+    return Response.json({data: {}});
+  }}).load('workbench/api.ts');
+  const { ToolPanel } = harness({realReact: true, workbenchApi}).load('workbench/ToolPanel.tsx');
+  for (const initialAction of ['delete', 'resume']) {
+    const count = calls.length;
+    const app = create(el(ToolPanel, {
+      pid: 'p', rid: 'a', tool: 'control', run: {state: 'interrupted', title: 'Study'}, initialAction,
+      readOnly: false, t, refresh() {}, navigate() {}, onDeleted() {}, setTool() {},
+    }));
+    const deleting = initialAction === 'delete';
+    assert.match(text(app.root), deleting ? /不可恢复/ : /消耗算力/);
+    assert.equal(calls.length, count);
+    await act(async () => button(app, deleting ? '确认删除研究' : '确认继续研究').props.onClick());
+    app.unmount();
+  }
+  assert.deepEqual(calls, [['DELETE', '/v1/projects/p/runs/a'], ['POST', '/v1/projects/p/runs/a/resume']]);
+});
+
+test('completed studies explain budget and outcome without offering resume', () => {
+  const { RunNotice } = harness({realReact: true}).load('workbench/RunNotice.tsx');
+  let started = 0;
+  const notice = (run, readOnly = false) => el(RunNotice, {run, readOnly, t, startStudy: () => started++});
+  const app = create(notice({state: 'completed', result_level: 'not_reached', stop_reason: 'budget:families'}));
+  assert.match(text(app.root.findByProps({role: 'status'})), /家族总数上限.*尚未达标.*budget:families.*无法原地继续/);
+  assert.equal(button(app, '继续研究'), undefined);
+  button(app, '+ 新建研究').props.onClick();
+  assert.equal(started, 1);
+  app.update(notice({state: 'finished', stop_reason: 'budget:rounds'}, true));
+  assert.match(text(app.root), /预算上限/);
+  assert.doesNotMatch(text(app.root), /尚未达标/);
+  assert.equal(button(app, '+ 新建研究'), undefined);
+  app.update(notice({state: 'completed', result_level: 'not_reached', stop_reason: 'pretest_failed'}));
+  assert.match(text(app.root), /尚未达标.*pretest_failed/);
+  assert.doesNotMatch(text(app.root), /预算上限/);
+  app.update(notice({state: 'completed', result_level: 'expected'}));
+  assert.equal(app.toJSON(), null);
   app.unmount();
 });
 

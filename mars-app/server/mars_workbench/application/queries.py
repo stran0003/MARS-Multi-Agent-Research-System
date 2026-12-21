@@ -66,6 +66,9 @@ class Queries:
     def trace(self, ref: RunRef, cursor: int, limit: int):
         return envelope(self.research.trace(ref, cursor, limit))
 
+    def trace_call(self, ref: RunRef, call_id: str):
+        return envelope(self.research.trace_call(ref, call_id))
+
     def memory(self, pid: ProjectId):
         return envelope(self.experience.memory(pid))
 

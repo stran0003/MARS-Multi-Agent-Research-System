@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { act, create } from 'react-test-renderer'
 import { harness, nodes, visibleText } from './renderHarness.mjs'
 
 const { load } = harness()
@@ -135,14 +136,80 @@ test('v2 trace renders a bar for each call and bilingual role shares with second
   const rows = indexCalls(trace)
   const selected = representative(rows)
   const { Overview } = fromTrace('Overview')
-  const { PackingDialog } = fromTrace('PackingDialog')
+  const { PackingDialog } = harness({workbenchApi: {useQuery: () => ({loading: true})}}).load('workbench/views/trace/PackingDialog')
   const overview = renderToStaticMarkup(createElement(Overview, {t: zh, rows, selected, failures: 2, toolCount: 2}))
   assert.equal((overview.match(/aria-pressed=/g) || []).length, rows.length)
   assert.match(overview, /拼接明细/)
   assert.match(overview, /75\.0%/)
-  const detail = renderToStaticMarkup(createElement(PackingDialog, {t: en, rows, row: selected, callNumbers: new Map()}))
+  const detail = renderToStaticMarkup(createElement(PackingDialog, {path: '/run', t: en, rows, row: selected, callNumbers: new Map()}))
+  assert.match(detail, /Loading call details/)
   assert.match(detail, /Packing details/)
   assert.match(detail, /Evidence/)
   assert.doesNotMatch(visibleText(detail), /tool-internal|call_id/)
+})
+
+test('failed rows show a snippet and the dialog reads the exact call with output, reasoning and role blocks', () => {
+  const rows = indexCalls({...trace, calls: [call('a/b#1:2', {status: 'failed', error: 'short error'}), second]})
+  const path = '/v1/projects/p/runs/r'
+  const props = {path, t: zh, rows, row: rows[0], callNumbers: new Map()}
+  const { Timeline } = fromTrace('Timeline')
+  const list = renderToStaticMarkup(createElement(Timeline, {...props, orphans: [], included: new Map()}))
+  assert.match(list, /<small class="tr-fail"[^>]*>short error/)
+  const urls = []
+  const data = {
+    error: 'full error message', output: 'answer\nsecond line', reasoning: 'recorded thoughts',
+    prompt: [{role: 'system', content: 'system rules'}, {role: 'user', content: 'a < b'}],
+    raw: {extra: 'native field'},
+  }
+  let result = {data}
+  const workbenchApi = {useQuery: url => { urls.push(url); return result }}
+  const { PackingDialog } = harness({workbenchApi}).load('workbench/views/trace/PackingDialog')
+  const render = (row = rows[0]) => renderToStaticMarkup(createElement(PackingDialog, {...props, row}))
+  const html = render()
+  assert.equal(urls[0], path + '/trace/calls/a%2Fb%231%3A2')
+  assert.match(html, /role="alert"><b>失败原因<\/b><pre>full error message/)
+  assert.match(html, /模型输出.*复制输出.*<pre>answer\nsecond line<\/pre>/)
+  assert.match(html, /<summary>思考过程<\/summary><pre>recorded thoughts/)
+  assert.match(html, /发送给模型的输入.*<summary>system · #1<\/summary><pre>system rules.*<summary>user · #2<\/summary><pre>a &lt; b/)
+  assert.ok(html.indexOf('模型输出') < html.indexOf('正文字符'))
+  assert.match(html, /查看原始记录.*native field/s)
+  assert.doesNotMatch(visibleText(html), /native field|recorded thoughts|short error/)
+
+  result = {data: {...data, error: '', reasoning: '', prompt: 'plain prompt', truncated: true}}
+  const next = render(rows[1])
+  assert.equal(urls[1], path + '/trace/calls/returning')
+  assert.match(next, /plain prompt.*200,000/)
+  assert.doesNotMatch(next, /失败原因|思考过程/)
+  result = {error: 'missing'}
+  const fallback = render()
+  assert.match(fallback, /short error.*详情读取失败.*重试.*正文字符/)
+  assert.doesNotMatch(fallback, /answer|native field/)
+})
+
+test('a late response cannot replace the next call or its copied output', async () => {
+  const pending = [], copied = []
+  const workbenchApi = harness({realReact: true, transport: (url, {signal}) =>
+    new Promise(resolve => pending.push({url, signal, resolve})),
+  }).load('workbench/api.ts')
+  const { PackingDialog } = harness({
+    realReact: true, workbenchApi, clipboard: {writeText: async text => copied.push(text)},
+  }).load('workbench/views/trace/PackingDialog')
+  const rows = indexCalls(trace)
+  const dialog = row => createElement(PackingDialog, {row, rows, t: en, path: '/run', callNumbers: new Map()})
+  let app
+  act(() => {
+    app = create(dialog(rows[0]), {createNodeMock: () => ({showModal() {}, close() {}})})
+  })
+  act(() => app.update(dialog(rows[1])))
+  assert.equal(pending[0].signal.aborted, true)
+  assert.equal(pending[1].url, '/run/trace/calls/returning')
+  const response = output => Response.json({data: {prompt: '', output, raw: {}}})
+  await act(async () => pending[1].resolve(response('new\nanswer')))
+  await act(async () => pending[0].resolve(response('stale')))
+  const copy = app.root.findAllByType('button').find(node => node.children[0] === 'Copy output')
+  await act(async () => copy.props.onClick())
+  assert.deepEqual(copied, ['new\nanswer'])
+  act(() => app.unmount())
+  assert.equal(pending[1].signal.aborted, true)
 })
 

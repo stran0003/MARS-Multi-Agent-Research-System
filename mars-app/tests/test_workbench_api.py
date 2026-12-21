@@ -225,4 +225,22 @@ def test_completed_offline_run_ignores_old_error_files(project, monkeypatch):
     write(run / "model_configuration_error.json", {"reason": "old config error"})
     record = body(client.get(prefix + "/runs/forest"))["data"]
     assert record["state"] == "finished"
+    assert record["stop_reason"] == "budget:rounds"
     assert record["pause_reason"] is record["error_detail"] is None
+
+
+def test_completed_summary_exposes_outcome_only_for_finished_studies(project, monkeypatch):
+    client, prefix, run = project
+    status = {"task_state": "completed"}
+    monkeypatch.setattr(api, "status", lambda *args, **kwargs: status)
+    write(run / "result.json", {"stop_reason": "budget:families", "result_level": "not_reached"})
+    url = prefix + "/runs/forest"
+    record = body(client.get(url))["data"]
+    assert (record["stop_reason"], record["result_level"]) == ("budget:families", "not_reached")
+    status.update(stop_reason="expected_confirmed", result_level="expected")
+    record = body(client.get(url))["data"]
+    assert (record["stop_reason"], record["result_level"]) == ("expected_confirmed", "expected")
+    status.update(task_state="awaiting_approval", running=True, pending_node={"id": "n"})
+    record = body(client.get(url))["data"]
+    assert record["running"] and record["state"] == "awaiting_approval"
+    assert record["stop_reason"] is record["result_level"] is None

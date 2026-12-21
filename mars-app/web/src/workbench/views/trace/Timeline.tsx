@@ -52,7 +52,9 @@ export function Timeline({rows, orphans, included, selected, select, open, focus
             className="tr-call" onClick={() => select(row)} aria-pressed={selected === row}>
             <span className="tr-num">#{row.number}</span>
             <time>{time(call)}</time>
-            <b>{title(row, t)}{row.proposal && <span>{row.proposal}</span>}</b>
+            <b>{title(row, t)}{row.proposal && <span>{row.proposal}</span>}
+              {failed(call.status) && call.error && <small className="tr-fail" title={call.error}>{call.error}</small>}
+            </b>
             <span className="tr-name">{call.model || '—'}</span>
             <span className="tr-duration">{call.seconds == null ? '—' : call.seconds.toFixed(1) + ' s'}</span>
             <span className="tr-status" style={{ color: 'var(--' + color + ')' }}>{label || '—'}</span>

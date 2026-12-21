@@ -126,6 +126,10 @@ def routes(queries: Queries, commands: Commands) -> APIRouter:
     def trace(pid: str, rid: str, cursor: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=500)):
         return queries.trace(run_ref(pid, rid), cursor, limit)
 
+    @router.get(run + "/trace/calls/{call_id:path}")
+    def trace_call(pid: str, rid: str, call_id: str):
+        return queries.trace_call(run_ref(pid, rid), call_id)
+
     @router.get("/{pid}/memory")
     def memory(pid: str):
         return queries.memory(ProjectId(pid))

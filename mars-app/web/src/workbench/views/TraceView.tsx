@@ -33,12 +33,13 @@ export default function TraceView({pid, rid, t, version, refresh, target}: ViewP
     {!data?.trace ? <>
       <div className="view-head"><h1>{t('调用轨迹', 'Call trace')}</h1></div>
       <Notice error={data?.error} retry={refresh} t={t}/>
-    </> : <TraceData key={JSON.stringify([path, target])} trace={data.trace}
+    </> : <TraceData key={JSON.stringify([path, target])} path={path} trace={data.trace}
       proposals={plans.data?.proposals} planError={plans.error} target={target} t={t}/>}
   </div>
 }
 
 interface DataProps {
+  path: string
   trace: Trace
   proposals?: Proposal[]
   planError: string
@@ -46,7 +47,7 @@ interface DataProps {
   t: Translate
 }
 
-function TraceData({trace, proposals, planError, target, t}: DataProps) {
+function TraceData({path, trace, proposals, planError, target, t}: DataProps) {
   const rows = useMemo(() => indexCalls(trace, proposals), [trace, proposals])
   const callNumbers = useMemo(() => new Map(rows.map(row => [row.call.call_id, row.number])), [rows])
   const [filters, setFilters] = useState(initialFilters)
@@ -118,7 +119,7 @@ function TraceData({trace, proposals, planError, target, t}: DataProps) {
         ? <Timeline rows={visible} orphans={orphans} included={included} selected={selected} select={select}
             open={open} focus={focus || (!active && deepLink ? deepLink.call.call_id : undefined)} {...links}/>
         : <Activity rows={visible} included={included} raw={tab === 2} {...links}/>}
-      {dialog && selected && <PackingDialog row={selected} rows={visible}
+      {dialog && selected && <PackingDialog path={path} row={selected} rows={visible}
         close={() => setDialog(false)} select={select} {...links}/>}
     </>}
   </>

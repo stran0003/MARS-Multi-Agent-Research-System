@@ -4,6 +4,8 @@ import { createRequire } from 'node:module'
 import { build } from 'esbuild'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { create } from 'react-test-renderer'
+import { harness } from './renderHarness.mjs'
 
 const compiled = await build({
   stdin: {
@@ -34,6 +36,29 @@ const candidate = {
   origin: { round_id: 'r4', proposal_id: 'plan' },
   measurements: [{ ...matched, status: 'conflict', dataset: 'other' }, matched],
 }
+
+test('an empty evolution view links to evidence and distinguishes a spent budget from a pending evaluation', () => {
+  const workbenchApi = {runPath: () => '/run', useQuery: () => ({data: {nodes: [], edges: []}})}
+  const View = harness({realReact: true, workbenchApi}).load('workbench/views/EvolutionView.tsx').default
+  const visits = []
+  const view = (run, readOnly = false) => createElement(View, {
+    pid: 'p', rid: 'r', run, t, readOnly, navigate: to => visits.push(to), startStudy: () => visits.push('start'),
+  })
+  const completed = {state: 'completed', result_level: 'not_reached', stop_reason: 'budget:families'}
+  const app = create(view(completed))
+  const content = () => app.root.findAllByType('p').map(p => p.children.join('')).join('')
+  assert.match(content(), /budget:families.*编码和评测.*codingagent_minutes.*进化轮数/)
+  app.root.findAllByType('button').forEach(button => button.props.onClick())
+  assert.deepEqual(visits, ['proposals', 'trace', 'start'])
+  app.update(view(completed, true))
+  assert.equal(app.root.findAllByType('button').length, 2)
+  for (const state of ['running', 'awaiting_approval']) {
+    app.update(view({state}))
+    assert.match(content(), /提案通过确认.*首个候选版本.*Step 2/)
+    assert.doesNotMatch(content(), /预算|codingagent_minutes/)
+  }
+  app.unmount()
+})
 
 test('DAG keeps both parents and routes skip edges between cards, without selecting siblings', () => {
   const graph = {

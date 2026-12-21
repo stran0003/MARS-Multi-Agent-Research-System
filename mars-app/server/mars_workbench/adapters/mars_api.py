@@ -10,7 +10,6 @@ import yaml
 from ..domain.identity import ProjectId, RunId, RunRef
 from ..domain.models import ApproveProposals, Conflict, NotFound, Projection, ProjectSummary, ReadOnly, StartRun
 from .legacy_artifacts import LegacyArtifacts, run_dirs
-from .trace_normalizer import trace_page
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,7 +134,10 @@ class ResearchAdapter:
         return Projection(artifacts.evolution(), artifacts.warnings)
 
     def trace(self, ref: RunRef, cursor: int, limit: int):
-        return trace_page(self.projects_store.run_path(ref), ref, cursor, limit)
+        return self.artifacts(ref).trace(cursor, limit)
+
+    def trace_call(self, ref: RunRef, call_id: str):
+        return self.artifacts(ref).trace_call(call_id)
 
 
 @dataclass(frozen=True, slots=True)

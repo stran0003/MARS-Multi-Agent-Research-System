@@ -2,11 +2,13 @@
 
 import copy
 import json
+from types import SimpleNamespace
 
 import pytest
 import yaml
 from mars import api
 from mars.director import Result, ask, confirm, contract_draft, validate_result
+from mars.objectives import validate
 from mars.plot_request import interpret
 from mars.run import Run
 from mars.step2 import Evolver
@@ -102,6 +104,74 @@ def test_explicit_limits_absolute_check_fields_and_acceptable_are_preserved(proj
         contract_draft(project, args)
 
 
+def test_director_normalizes_model_gate_aliases_before_schema_validation(project):
+    gates = [
+        {
+            "metric": "size",
+            "operator": "<=",
+            "threshold": 8,
+            "unit": "KiB",
+            "label": "Size",
+            "note": "Keep small",
+            "description": "Upper bound",
+            "type": "absolute",
+            "baseline": None,
+        },
+        {"metric": "score", "limit": 0.92, "direction": "higher", "acceptable": None, "stop": True},
+        {"metric": "score", "operator": ">=", "threshold": 0.95, "baseline": 0.85},
+        {"metric": "size", "max": 10, "max_worse": -0.2, "relative": True, "acceptable": ""},
+        {"metric": "score", "min": 0.85, "max_worse": 0, "goal": False},
+    ]
+    args = {"objective": "reduce size", "targets": {"gates": gates}}
+    original = copy.deepcopy(args)
+    model = Model([{"action": "research", "args": args}])
+    result = ask(project, "reduce size", llm=model)
+    assert len(model.calls) == 1 and args == original
+    targets = result["args"]["targets"]
+    assert targets["gates"] == [
+        {"metric": "size", "max": 8, "direction": "lower"},
+        {"metric": "score", "min": 0.92, "direction": "higher", "stop": True},
+        {"metric": "score", "min": 0.95, "direction": "higher", "baseline": 0.85, "acceptable": pytest.approx(0.93)},
+        {
+            "metric": "size",
+            "max_worse": -0.2,
+            "relative": True,
+            "direction": "lower",
+            "acceptable": pytest.approx(-0.16),
+        },
+        {"metric": "score", "max_worse": 0, "direction": "higher"},
+    ]
+    validate(targets, {"metrics": {"primary": "score", "fields": {"score": {}, "size": {}}}})
+
+
+@pytest.mark.parametrize(
+    "gate",
+    [
+        {"metric": "size", "max": 8, "baseline": 6},
+        {"metric": "score", "min": 8, "baseline": 10},
+    ],
+)
+def test_generated_acceptable_cannot_be_stricter_than_a_limit_already_met(project, gate):
+    args = {"objective": "maintain performance", "targets": {"gates": [gate]}}
+    assert contract_draft(project, args)["targets"]["gates"][0]["acceptable"] == 8
+
+
+@pytest.mark.parametrize(
+    "gate,message",
+    [
+        ({"max": 8, "goal": True}, "基线"),
+        ({"max_worse": -0.1, "acceptable": -0.2}, "可接受值不能比期望值更严格"),
+        ({"max": 3, "unknown": "typo"}, r"targets.gates.0.*unknown"),
+        ({"threshold": 3, "limit": 4}, "边界不明确"),
+        ({"min": 5, "threshold": 3}, "冲突"),
+    ],
+)
+def test_gate_normalization_keeps_ambiguous_or_invalid_goals_visible(project, gate, message):
+    args = {"objective": "reduce size", "targets": {"gates": [{"metric": "size", **gate}]}}
+    with pytest.raises(ValueError, match=message):
+        contract_draft(project, args)
+
+
 @pytest.mark.parametrize("kind", ["research", "verify", "batch", "hpo", "survey", "analyze", "refine", "tool"])
 def test_all_eight_task_kinds_are_plans_and_registry_is_injected(project, kind):
     registry = lambda: [
@@ -176,6 +246,28 @@ def test_weak_director_selects_option_then_generates_only_that_action(project):
     result = ask(project, "what do we know", llm=model)
     assert result["action"] == "answer" and [tag for tag, _ in model.calls] == ["director.choice", "director.ask"]
     assert all(action in model.calls[0][1][0]["content"] for action in ("research", "task", "figure", "answer"))
+
+
+def test_director_exposes_project_code_as_read_only_evidence(toy):
+    class SourceModel(Model):
+        def structured(self, role, messages, schema, *, tag):
+            if tag == "director.ask":
+                assert "topic=source" in messages[0]["content"]
+                assert "source" in json.dumps(schema.model_json_schema())
+            else:
+                evidence = self._local.context_request["entries"][-1]
+                assert json.loads(evidence.full)["content"] == (toy / "source/model.py").read_text(encoding="utf-8")
+            return super().structured(role, messages, schema, tag=tag)
+
+    model = SourceModel(
+        [
+            {"action": "read", "args": {"topic": "source", "path": "source/model.py"}},
+            {"action": "answer", "args": {"text": "Read the source."}},
+        ]
+    )
+    model._local = SimpleNamespace()
+    assert ask(toy, "当前模型的架构是什么？", llm=model)["action"] == "answer"
+    assert len(model.calls) == 2
 
 
 @pytest.mark.parametrize(

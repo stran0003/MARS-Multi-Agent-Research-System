@@ -79,6 +79,7 @@ def test_router_has_only_generic_research_endpoints():
         ("get", projects),
         ("get", runs),
         ("get", run),
+        ("get", run + "/trace/calls/{call_id}"),
         ("delete", run),
         ("get", project + "/memory"),
         ("post", project + "/memory/screen"),

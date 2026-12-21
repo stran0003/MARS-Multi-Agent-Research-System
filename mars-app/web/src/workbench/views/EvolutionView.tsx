@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { runPath, useQuery } from '../api'
+import { completionReason, isRunning } from '../studyStatus'
 import type { ViewProps } from '../types'
 import { Notice } from '../ui'
 import { Changes } from './evolution/Changes'
@@ -42,7 +43,29 @@ function Explorer({ graph, run, t, navigate, target }: Pick<ViewProps, 'run' | '
   </div>
 }
 
-export default function EvolutionView({ pid, rid, run, t, version, navigate, target }: ViewProps) {
+function EmptyEvolution({run, t, navigate, startStudy, readOnly}: ViewProps) {
+  const end = run && completionReason(run, t)
+  const pending = run && (isRunning(run) || ['awaiting_approval', 'waiting_approval'].includes(run.state))
+  return <section className="panel wb-stack wb-welcome">
+    <h2>{t('暂无完成评测的候选版本', 'No evaluated candidates yet')}</h2>
+    {end ? <>
+      <p>{end}{t('。研究结束时，尚无候选版本完成编码和评测，因此没有进化节点。',
+        '. No candidate completed both coding and evaluation before the study ended, so there are no evolution nodes.')}</p>
+      <p className="muted">{t('检查提案和调用轨迹，确认编码或评测在哪一步停止。新建研究时，可增加每轮编码时间（codingagent_minutes）或进化轮数上限。',
+        'Check proposals and the call trace to see where coding or evaluation stopped. In a new study, increase codingagent_minutes or the iteration limit.')}</p>
+    </> : pending ? <p>{t('提案通过确认并完成首个候选版本的评测后，这里会显示 Step 2 的进化节点。',
+      'Step 2 nodes will appear after proposal approval and the first candidate evaluation.')}</p>
+      : <p>{t('可查看提案和调用轨迹，了解候选版本的编码与评测进度。', 'Check proposals and the call trace for coding and evaluation progress.')}</p>}
+    <div className="wb-row">
+      <button className="btn" onClick={() => navigate('proposals')}>{t('查看提案', 'View proposals')}</button>
+      <button className="btn" onClick={() => navigate('trace')}>{t('查看调用轨迹', 'View call trace')}</button>
+      {end && !readOnly && <button className="primary" onClick={startStudy}>+ {t('新建研究', 'New research')}</button>}
+    </div>
+  </section>
+}
+
+export default function EvolutionView(props: ViewProps) {
+  const { pid, rid, run, t, version, navigate, target } = props
   const query = useQuery<Graph>(rid ? runPath(pid, rid) + '/evolution' : '', version)
   const candidates = query.data?.nodes.filter(n => n.kind === 'candidate') ?? []
   const routes = new Set(candidates.map(n => n.route_id)).size
@@ -57,6 +80,6 @@ export default function EvolutionView({ pid, rid, run, t, version, navigate, tar
     {query.error || query.loading ? <Notice t={t} error={query.error} retry={query.refresh} />
       : query.data?.nodes.length ? <Explorer key={JSON.stringify([pid, rid, target])}
         graph={query.data} run={run} t={t} navigate={navigate} target={target} />
-      : <div className="panel empty">{t('暂无候选版本', 'No candidate versions yet')}</div>}
+      : <EmptyEvolution {...props} />}
   </>
 }

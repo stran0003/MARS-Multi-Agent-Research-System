@@ -39,6 +39,9 @@ export interface RunSummary {
   state: string;
   pause_reason?: string | null;
   error_detail?: string | null;
+  stop_reason?: string | null;
+  result_level?: string | null;
+  running?: boolean;
   rounds: string[];
   metric: string;
   direction: string;
@@ -54,6 +57,7 @@ export interface ViewProps {
   refresh: () => void;
   t: Translate;
   navigate: (view: ViewId, target?: string) => void;
+  startStudy: () => void;
   target?: string;
 }
 export interface SourceRef extends Ref { round_id: string; source_id: string }

@@ -10,7 +10,7 @@ from ..domain.models import EvolutionGraph, LiteratureView, ProposalView, RunSum
 from .legacy_artifacts_evolution import evolution
 from .legacy_artifacts_io import Reader, obj, rows, text
 from .legacy_artifacts_research import ResearchRound
-from .trace_normalizer import read_jsonl
+from .trace_normalizer import read_jsonl, trace_call_detail, trace_page
 
 _PAUSED = {"paused", "interrupted", "stopped"}
 _CREDENTIAL = re.compile(
@@ -146,6 +146,14 @@ class LegacyArtifacts:
         except ValueError:
             self.warnings.append("Invalid task identifier")
             job = None
+        stop_reason = result_level = None
+        if state in {"completed", "finished", "success"}:
+            stop_reason = _diagnostic(status.get("stop_reason"))
+            result_level = text(status.get("result_level"))
+            if not stop_reason or not result_level:
+                saved = obj(self.reader.load("result.json"))
+                stop_reason = stop_reason or _diagnostic(saved.get("stop_reason"))
+                result_level = result_level or text(saved.get("result_level")) or None
         return RunSummary(
             self.ref,
             text(contract.get("title")) or text(contract.get("objective")) or self.ref.run_id,
@@ -157,6 +165,9 @@ class LegacyArtifacts:
             job,
             pause_reason,
             error_detail,
+            stop_reason=stop_reason,
+            result_level=result_level,
+            running=self.running(status) if approval else bool(status.get("running")) or state == "running",
         )
 
     def system(self, status: dict) -> SystemGraphDTO:
@@ -219,3 +230,9 @@ class LegacyArtifacts:
 
     def evolution(self) -> EvolutionGraph:
         return evolution(self.reader, self.ref, self.proposals().proposals)
+
+    def trace(self, cursor: int, limit: int):
+        return trace_page(self.reader.root, self.ref, cursor, limit)
+
+    def trace_call(self, call_id: str):
+        return trace_call_detail(self.reader.root, self.ref, call_id)

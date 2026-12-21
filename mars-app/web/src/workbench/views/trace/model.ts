@@ -10,6 +10,7 @@ export interface Call {
   round: number | null
   iteration: number | null
   status: string
+  error?: string
   event_line: number | null
   log_line: number | null
   started: number | null
@@ -25,6 +26,16 @@ export interface Call {
     duplicate_materials: { kind: string, copies: number, chars: number }[]
   }
   tools: { tool_id: string, kind: 'invoked' | 'returned' }[]
+}
+
+export interface CallDetail {
+  call_id: string
+  error: string
+  output: string
+  reasoning: string
+  prompt: string | { role: string, content: string, truncated?: boolean }[]
+  truncated: boolean
+  raw: Record<string, unknown>
 }
 
 export interface Tool {

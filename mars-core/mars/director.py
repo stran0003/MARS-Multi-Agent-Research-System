@@ -15,6 +15,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, create_model
 
 from mars import jobs
+from mars.director_gates import apply_goal, normalize_gate_args
 from mars.jobs import KINDS
 from mars.llm import LLM, ModelConfigurationError, ModelUnavailable
 from mars.materials import declaration
@@ -141,8 +142,22 @@ CONTROL_SCHEMA = object_schema(
     },
     ('operation',),
 )
+READ_SHAPE = {
+    'if': {'properties': {'action': {'const': 'read'}}},
+    'then': {
+        'properties': {
+            'args': {
+                'properties': {
+                    'topic': {'type': 'string', 'description': '查看当前项目代码或模型架构用 source'},
+                    'path': {'type': 'string', 'description': 'source 可留空列出文件，或填写相对路径，如 model.py'},
+                }
+            }
+        }
+    },
+}
 RESULT_SHAPES = {
     'allOf': [
+        READ_SHAPE,
         {'if': {'properties': {'action': {'const': 'control'}}}, 'then': {'properties': {'args': CONTROL_SCHEMA}}},
         {'if': {'properties': {'action': {'const': 'research'}}}, 'then': {'properties': {'args': CONTRACT_SCHEMA}}},
         TASK_SHAPE,
@@ -230,7 +245,9 @@ def experiment_summary(rows: list[dict], fields: dict) -> list[dict]:
 
 def contract_draft(root: Path, args: dict, *, default_goals: bool = True) -> dict:
     """Use the existing gate convention: max_worse is the signed gap from the baseline (zero)."""
-    spec = arguments(CONTRACT_SCHEMA, args)
+    decl = declaration(root)
+    fields = decl.get("metrics", {}).get("fields", {})
+    spec = arguments(CONTRACT_SCHEMA, normalize_gate_args(args, fields))
     inherited = copy.deepcopy(spec) if spec.get('inheritance') else None
     if spec.get('inheritance'):
         default_goals = False
@@ -238,9 +255,7 @@ def contract_draft(root: Path, args: dict, *, default_goals: bool = True) -> dic
         raise ValueError("研究目标不能为空")
     spec.setdefault("title", spec["objective"].splitlines()[0])
     spec.setdefault("constraints", [])
-    decl = declaration(root)
     spec.setdefault('external_research', decl.get('external_research', True))
-    fields = decl.get("metrics", {}).get("fields", {})
     checks = decl.get("checks", {})
     targets = spec.get("targets")
     if 'datasets' in targets:
@@ -269,23 +284,7 @@ def contract_draft(root: Path, args: dict, *, default_goals: bool = True) -> dic
         ):
             raise ValueError('百分比目标需要 metric、max_worse 和 relative=true')
         gate.setdefault("direction", fields.get(name, {}).get("better", "higher" if key == "min" else "lower"))
-        if gate.get("goal", default_goals or "acceptable" in gate):
-            if gate.get("acceptable") in (None, ''):
-                if key == "max_worse":
-                    # A required improvement (negative) accepts 80% of it; an allowed regression is already the floor.
-                    gate["acceptable"] = 0.8 * gate[key] if gate[key] < 0 else gate[key]
-                else:
-                    baseline = gate.get("baseline")
-                    if not finite(baseline):
-                        raise ValueError("绝对目标缺少实测基线，无法计算可接受值")
-                    gate["acceptable"] = baseline + 0.8 * (gate[key] - baseline)
-            if not finite(gate["acceptable"]):
-                raise ValueError("可接受值必须是有限数")
-            if (key in ("max_worse", "max") and gate["acceptable"] < gate[key]) or (
-                key == "min" and gate["acceptable"] > gate[key]
-            ):
-                raise ValueError("可接受值不能比期望值更严格")
-        gate.pop("goal", None)
+        apply_goal(gate, key, default_goals)
     for gate in targets.get("checks") or []:
         if (
             not isinstance(gate, dict)
@@ -776,8 +775,9 @@ def ask(project_root, text: str, context: dict | None = None, *, registry=None, 
         "实验记忆正文按需读取。read 的 topic=memory_query 时传 filters={component,dataset,hypothesis_id,change_signature,condition_fingerprint,conclusion_category,text}，limit<=100，offset 可翻页。"
         "topic=memory_objects 查询假设与否定，filters={kind,source,status,component,text}。topic=memory_artifact 用 object_id 读取引用。"
         "topic=efficiency 用 object_id 读取运行效率；topic=literature 用 query 查文献；topic=evidence_table 用 proposal 生成有出处的依据表。"
-        "read: args={topic:project/experiments/research/materials/tasks/environment/conversation/artifact/memory,object_id:可选对象,"
-        "section:progress/analysis/search/sources/proposals/reviews/revisions/ranking/handoff/decisions/evaluations/checks/budget,path:可选产物路径}。"
+        "询问当前项目源码或模型架构时用 read topic=source。path 留空列出文件，按列表中的相对路径读取，如 model.py。"
+        "read: args={topic:project/experiments/research/materials/tasks/environment/conversation/artifact/source/memory,object_id:可选对象,"
+        "section:progress/analysis/search/sources/proposals/reviews/revisions/ranking/handoff/decisions/evaluations/checks/budget,path:可选产物或源码路径}。"
         "一次 read 可用 sections:[多个阶段]、object_ids:[多个对象] 或 requests:[{topic,object_id,section,fields}]。"
         "fields 用 / 分隔的字段路径按需选取，长文本已截断并标注可继续读。最多读取三轮（含已给摘要），到上限必须作答并说明未查到什么。"
         "缺少记录就说没有记录，尚未开始就说还没做到这一步。文献给标题、年份、链接、对应问题、是否精读和引用核验。"
@@ -804,6 +804,7 @@ def ask(project_root, text: str, context: dict | None = None, *, registry=None, 
         "默认先查历史库，证据不足再外查。仅当用户明确指定时设置 external_papers：0 关闭，model 强制外查并自行决定篇数，正整数为首轮最低全文精读篇数。项目禁止时约定不能放宽。"
         "gate 用 metric,max_worse（候选相对基线的劣化，负数表示改进）,acceptable；硬约束 gate 不带 acceptable 且 goal=false。"
         "max_worse 缺省是指标原单位的绝对差。百分比改善使用 relative=true，以小数表示比例（降低20%为 max_worse=-0.2）。"
+        "每项门槛只选一个边界，绝对上限用 max、下限用 min。acceptable 与边界用相同单位，不能更严格。"
         "检查字段可用 check,field,max/min,acceptable,baseline；baseline 必须来自实测，缺失时先回答要求补充。"
         "未说可接受值留空由程序按基线到期望的 80% 计算，没说预算留空。"
         "评测次数预算写 budget.evaluations，小时写 budget.hours，Token 写 budget.tokens。"
@@ -957,9 +958,10 @@ def ask(project_root, text: str, context: dict | None = None, *, registry=None, 
         allowed = Literal['answer', 'read'] if picked.option == 'answer' else Literal[picked.option]
         schema = create_model("DirectorSelected", __base__=Result, action=(allowed, ...))
         if picked.option != 'research':
+            shapes = {'task': [TASK_SHAPE], 'answer': [READ_SHAPE], 'read': [READ_SHAPE]}
             schema.model_config = {
                 **schema.model_config,
-                'json_schema_extra': {'allOf': [TASK_SHAPE]} if picked.option == 'task' else {},
+                'json_schema_extra': {'allOf': shapes[picked.option]} if picked.option in shapes else {},
             }
     else:
         schema = Result

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { projectPath, remove, request, runPath } from './api';
+import { isRunning } from './studyStatus';
 import type { Project, Ref, ViewProps } from './types';
 import { Icon, stateLabel, type IconName } from './ui';
 
@@ -9,9 +10,11 @@ export const toolTitles = {
   reports: ['报告导出', 'Export reports'], configure: ['项目设置', 'Project settings'], control: ['运行状态', 'Run status'],
 } as const;
 export type Tool = keyof typeof toolTitles;
+export type ControlAction = 'delete' | 'resume';
 type Props = ViewProps & {
   tool: Tool; project?: Project; open: (pid: string, rid?: string) => void;
   setTool: (tool?: Tool) => void;
+  initialAction?: ControlAction;
   onDeleted: () => void;
 };
 
@@ -81,10 +84,24 @@ function NewStudy({pid, run, open, t}: Props) {
   </form>;
 }
 
-function Controls({pid, rid, run, t, readOnly, refresh, setTool, navigate, onDeleted}: Props) {
+export function DeleteStudyButton({run, t, readOnly, onDelete}: Pick<ViewProps, 'run' | 't' | 'readOnly'> & {onDelete: () => void}) {
+  if (!run || readOnly) return null;
+  const running = isRunning(run);
+  const label = t('删除当前研究', 'Delete study');
+  const hint = running ? t('研究运行中，请先暂停再删除', 'Pause the running study before deleting it.') : label;
+  return <span className="wb-trash" title={hint}>
+    <button className="icon-btn rose" aria-label={label} title={hint} disabled={running} onClick={onDelete}><Icon name="trash" /></button>
+  </span>;
+}
+
+function Controls({pid, rid, run, t, readOnly, refresh, setTool, navigate, onDeleted, initialAction}: Props) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [confirm, setConfirm] = useState<'control' | 'delete'>();
+  const running = !!run && isRunning(run);
+  const [confirm, setConfirm] = useState<'control' | 'delete' | undefined>(() => {
+    if (readOnly || running) return;
+    return initialAction === 'resume' ? 'control' : initialAction;
+  });
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
@@ -92,10 +109,12 @@ function Controls({pid, rid, run, t, readOnly, refresh, setTool, navigate, onDel
   }, []);
   if (!run) return null;
   const [label, tone] = stateLabel(run.state, t);
-  const interrupt = tone === 'blue';
-  const allow = interrupt || ['interrupted','stopped','paused','failed'].includes(run.state);
+  const interrupt = isRunning({state: run.state});
+  const allow = interrupt || (!running && ['interrupted','stopped','paused','failed'].includes(run.state));
+  const actionLabel = interrupt ? t('暂停并中断执行','Pause and interrupt') : t('恢复研究','Resume study');
+  const confirmLabel = interrupt ? t('确认操作','Confirm') : t('确认继续研究', 'Confirm resume');
   async function act(action: 'control' | 'delete') {
-    if (busy || readOnly || (action === 'delete' && interrupt)) return;
+    if (busy || readOnly || (action === 'delete' ? running : !allow)) return;
     setError('');
     if (confirm !== action) { setConfirm(action); return; }
     setBusy(true);
@@ -123,13 +142,14 @@ function Controls({pid, rid, run, t, readOnly, refresh, setTool, navigate, onDel
       : allow && !readOnly && <>
         <p>{interrupt ? t('中断当前执行并保留进度，之后可以恢复。','Interrupt execution now and resume from the checkpoint later.') :
           t('恢复将继续消耗算力。','Resuming this study uses compute.')}</p>
-        <button className="primary" disabled={busy || confirm === 'delete'} onClick={() => act('control')}>{confirm === 'control' ? t('确认操作','Confirm') :
-          interrupt ? t('暂停并中断执行','Pause and interrupt') : t('恢复研究','Resume study')}</button>
+        <button className="primary" disabled={busy || confirm === 'delete'} onClick={() => act('control')}>
+          {confirm === 'control' ? confirmLabel : actionLabel}
+        </button>
       </>}
     {error && <p role="alert" className="rose">{error}</p>}
     <button className="btn" disabled={busy} onClick={refresh}>{t('刷新状态','Refresh status')}</button>
     {!readOnly && <section className="wb-delete">
-      {interrupt && <p>{t('请先暂停并中断运行后再删除', 'Pause and interrupt the study before deleting it.')}</p>}
+      {running && <p>{t('请先暂停并中断运行后再删除', 'Pause and interrupt the study before deleting it.')}</p>}
       {confirm === 'delete' ? <>
         <p className="rose" role="alert">{t('将永久删除本次研究记录与中间产物，不会影响项目源码与数据集，删除后不可恢复',
           'This permanently deletes the study record and intermediate files. Project source code and datasets will be kept. This cannot be undone.')}</p>
@@ -137,7 +157,7 @@ function Controls({pid, rid, run, t, readOnly, refresh, setTool, navigate, onDel
           <button className="btn" disabled={busy} onClick={() => setConfirm(undefined)}>{t('取消', 'Cancel')}</button>
           <button className="btn rose" disabled={busy} onClick={() => act('delete')}>{t('确认删除研究', 'Confirm deletion')}</button>
         </div>
-      </> : <button className="btn rose" disabled={busy || interrupt} onClick={() => act('delete')}>{t('删除研究', 'Delete study')}</button>}
+      </> : <button className="btn rose" disabled={busy || running} onClick={() => act('delete')}>{t('删除研究', 'Delete study')}</button>}
     </section>}
   </div>;
 }
@@ -146,7 +166,7 @@ export function ToolPanel(props: Props) {
   const {tool, setTool, project, t, pid, readOnly} = props;
   const option = (key: Tool, icon: IconName) => <button className="wb-option" onClick={() => setTool(key)}>
     <Icon name={icon}/>{t(toolTitles[key][0], toolTitles[key][1])}<Icon name="next" size={15} /></button>;
-  if (tool === 'control') return <Controls key={JSON.stringify([pid,props.rid,props.run?.state,readOnly])} {...props} />;
+  if (tool === 'control') return <Controls key={JSON.stringify([pid,props.rid,props.run?.state,props.run?.running,readOnly])} {...props} />;
   if (tool === 'start' || tool === 'settings' || (!pid && tool === 'command')) return <div className="wb-stack">
     {project && <h3>{project.name} {readOnly && <span className="badge">{t('只读', 'Read-only')}</span>}</h3>}
     {tool === 'start' && pid && !readOnly && <NewStudy {...props} />}

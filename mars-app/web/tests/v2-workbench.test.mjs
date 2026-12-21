@@ -21,6 +21,25 @@ const { MainNav } = h.load('workbench/MainNav.tsx');
 const { RunNotice } = h.load('workbench/RunNotice.tsx');
 const { decision, citedBy, pendingChoices, excerpt } = h.load('workbench/views/evidence.ts');
 
+test('the top bar exposes deletion only for a writable selection and explains a running study', () => {
+  const { DeleteStudyButton } = h.load('workbench/ToolPanel.tsx');
+  let opened = 0;
+  const shortcut = (run, readOnly = false, lang = t) => DeleteStudyButton({run, readOnly, t: lang, onDelete: () => opened++});
+  assert.equal(shortcut(null), null);
+  assert.equal(shortcut({state: 'completed'}, true), null);
+  for (const run of [{state: 'running'}, {state: 'step2'}, {state: 'awaiting_approval', running: true}]) {
+    const button = nodes(shortcut(run)).find(n => n.type === 'button');
+    assert.equal(button.props.disabled, true);
+    assert.match(button.props.title, /运行中/);
+  }
+  const ready = nodes(shortcut({state: 'completed'})).find(n => n.type === 'button');
+  assert.equal(ready.props.disabled, false);
+  assert.equal(ready.props.title, '删除当前研究');
+  ready.props.onClick();
+  assert.equal(opened, 1);
+  assert.match(renderToStaticMarkup(shortcut({state: 'stopped'}, false, (_, en) => en)), /aria-label="Delete study"/);
+});
+
 test('deleting the selected study reloads the project, falls back and clears the last preference', async () => {
   const localValues = {'mars.study.p': '"b"', 'mars.study.other': '"b"'};
   let studies = ['a', 'b'];

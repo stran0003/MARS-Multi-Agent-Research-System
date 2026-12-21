@@ -8,7 +8,7 @@ import { RunNotice } from './RunNotice';
 import { ViewErrorBoundary } from './ErrorBoundary';
 import { WarningBadge, WarningProvider } from './Warnings';
 import { Drawer, Icon, Notice, stateLabel } from './ui';
-import { ToolPanel, type Tool, toolTitles } from './ToolPanel';
+import { DeleteStudyButton, ToolPanel, type Tool, toolTitles, type ControlAction } from './ToolPanel';
 import './workbench.css';
 
 const views = {
@@ -35,6 +35,7 @@ function Workspace() {
   const [view, setView] = useState<ViewId>(currentView);
   const [target, setTarget] = useState<string>();
   const [tool, setTool] = useState<Tool>();
+  const [intent, setIntent] = useState<{run: RunSummary; action: ControlAction}>();
   const [full, setFull] = useState(false);
   const [version, update] = useState(0);
   const refresh = useCallback(() => update(x => x + 1), []);
@@ -94,7 +95,12 @@ function Workspace() {
     return () => clearInterval(timer);
   }, [rid, tone, refresh]);
 
-  const props: ViewProps = {pid, rid, run, t, navigate, target, version, refresh, readOnly: project?.read_only ?? true, revision: summary.revision};
+  function openControls(action?: ControlAction) {
+    setIntent(run && action ? {run, action} : undefined);
+    setTool('control');
+  }
+  const startStudy = () => setTool('start');
+  const props: ViewProps = {pid, rid, run, t, navigate, target, version, refresh, startStudy, readOnly: project?.read_only ?? true, revision: summary.revision};
   const View = views[view];
   const [, zh, en] = navigation.find(([id]) => id === view)!;
   const viewName = t(zh, en);
@@ -120,7 +126,7 @@ function Workspace() {
           <path d="M6 21Q18 19 24 12" stroke="var(--card)" strokeWidth="1.6" fill="none" />
         </svg><strong>MARS</strong>
       </div>
-      <button className="side-item new" title={start} aria-label={start} onClick={() => setTool('start')}><Icon name="plus" /><span>{start}</span></button>
+      <button className="side-item new" title={start} aria-label={start} onClick={startStudy}><Icon name="plus" /><span>{start}</span></button>
       <MainNav view={view} t={t} navigate={navigate} />
       <div className="side-footer">
         <button className="side-item" aria-label={command} title={command + ' (Ctrl/⌘ K)'} onClick={() => setTool('command')}>
@@ -147,13 +153,14 @@ function Workspace() {
         <span className="crumb-sep">/</span>
         <label className="crumb research" title={run?.title}>
           <span>{run?.title || t('当前研究', 'Research')}</span><Icon name="down" size={14} />
-          <select aria-label={t('当前研究','Current research')} value={rid} onChange={e => e.target.value ? open(pid,e.target.value) : setTool('start')}>
+          <select aria-label={t('当前研究','Current research')} value={rid} onChange={e => e.target.value ? open(pid,e.target.value) : startStudy()}>
             {!rid && <option disabled value="">{t('当前研究','Research')}</option>}
             {runs.data?.map(item => <option key={item.ref.run_id} value={item.ref.run_id}>{item.title}</option>)}
             <option value="">+ {start}</option>
           </select>
         </label>
-        {run ? <button className={'status badge ' + tone} onClick={() => setTool('control')}><i />{status}<Icon name="down" size={12}/></button> : <span className="status" />}
+        <DeleteStudyButton run={run} t={t} readOnly={props.readOnly} onDelete={() => openControls('delete')} />
+        {run ? <button className={'status badge ' + tone} onClick={() => openControls()}><i />{status}<Icon name="down" size={12}/></button> : <span className="status" />}
         <WarningBadge t={t} />
         <button className="icon-btn" title={settings} aria-label={settings} onClick={() => setTool('settings')}><Icon name="settings" /></button>
         <button className="icon-btn" title={focus} aria-label={focus} onClick={() => {
@@ -161,13 +168,13 @@ function Workspace() {
           else void document.documentElement.requestFullscreen().catch(() => setCompact(true));
         }}><Icon name={full ? 'contract' : 'expand'} /></button>
       </header>
-      <RunNotice run={run} view={view} t={t} navigate={navigate} openModels={() => setTool('models')} />
+      <RunNotice {...props} view={view} openControls={openControls} openModels={() => setTool('models')} />
       <main className="wb-main">
         {error || projects.loading || runs.loading ? <Notice error={error} t={t} retry={() => { projects.refresh(); refresh(); }} />
           : !pid || (!rid && view !== 'memory') ? <section className="panel wb-stack wb-welcome">
             <Icon name="folder" size={32} /><h1>{project?.name ?? t('开始一项研究','Start a study')}</h1>
             <div className="wb-row">
-              {pid && <button className="primary" onClick={() => setTool('start')}>{start}</button>}
+              {pid && <button className="primary" onClick={startStudy}>{start}</button>}
               <button className="btn" onClick={() => setTool('projects')}>{browse}</button>
               <button className={pid ? 'btn' : 'primary'} onClick={() => setTool('new')}>{create}</button>
             </div>
@@ -179,6 +186,7 @@ function Workspace() {
     {tool && <Drawer key={tool} title={toolTitle} close={close} t={t} wide={['projects','new','models','reports','configure'].includes(tool)}>
       <ViewErrorBoundary resetKey={resetKey} viewName={viewName + ' · ' + toolTitle} t={t}>
         <ToolPanel {...props} tool={tool} setTool={setTool} project={project} onDeleted={onDeleted}
+          initialAction={intent?.run === run ? intent.action : undefined}
           open={(id, study) => { projects.refresh(); refresh(); open(id, study); }} />
       </ViewErrorBoundary>
     </Drawer>}

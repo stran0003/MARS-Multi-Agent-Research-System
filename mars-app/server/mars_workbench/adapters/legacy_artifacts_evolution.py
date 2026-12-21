@@ -78,7 +78,7 @@ def _parents(record: dict) -> list[str]:
 
 def _origin(route: dict, proposals: list[dict], record: dict, iteration: int) -> dict | None:
     """Evolution round numbers and research round numbers are independent."""
-    if "history" in route:
+    if route.get("history"):
         submitted = [item for item in rows(route["history"]) if item.get("iteration") == iteration]
         if len(submitted) != 1:
             return None

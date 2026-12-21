@@ -8,6 +8,14 @@ interface Props {
   t: Translate
 }
 
+function changeLabel(baseline: number, delta: number) {
+  const change = numberLabel(delta, true)
+  const percent = delta / baseline * 100
+  if (!baseline || !Number.isFinite(percent)) return change
+  const sign = percent < 0 ? '−' : percent > 0 ? '+' : ''
+  return `${change} (${sign}${Math.abs(percent).toFixed(1)}%)`
+}
+
 export function Measurements({ selection, onSelect, direction, t }: Props) {
   const { row, stage, dataset, metric, datasets, metrics } = selection
   const result = compare(row, metric)
@@ -34,6 +42,31 @@ export function Measurements({ selection, onSelect, direction, t }: Props) {
         </select>}
         {result && <span className="muted">{t(`${result.pairs.length} 组配对`, `${result.pairs.length} paired`)}</span>}
       </div>
+      {metrics.length > 1 && <div className="evo-results evo-overview">
+        <table>
+          <caption>{t('全部指标对比', 'All metrics')}</caption>
+          <thead><tr>
+            <th>{t('指标', 'Metric')}</th><th>{t('基线', 'Baseline')}</th>
+            <th>{t('候选', 'Candidate')}</th><th>{t('变化', 'Change')}</th>
+          </tr></thead>
+          <tbody>{metrics.map(name => {
+            const paired = name === metric ? result : compare(row, name)
+            const baseline = paired?.baseline ?? row.baseline_metrics[name]
+            const candidate = paired?.candidate ?? row.metrics[name]
+            const delta = paired?.delta ?? (Number.isFinite(baseline) && Number.isFinite(candidate)
+              ? candidate - baseline : NaN)
+            return <tr key={name} className={name === metric ? 'active' : ''}
+              onClick={() => onSelect({ stage, dataset, metric: name })}>
+              <th scope="row">
+                <button type="button" aria-pressed={name === metric}>{name}</button>
+                {!paired && <small className="muted"> {t('汇总值（未配对）', 'Summary (unpaired)')}</small>}
+              </th>
+              <td>{numberLabel(baseline)}</td><td>{numberLabel(candidate)}</td>
+              <td>{changeLabel(baseline, delta)}</td>
+            </tr>
+          })}</tbody>
+        </table>
+      </div>}
       {result ? <div className="evo-results">
         <table aria-label={t('逐种子配对实测', 'Paired measurements')}>
           <thead><tr>

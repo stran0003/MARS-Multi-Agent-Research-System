@@ -79,7 +79,14 @@
 .evo-results th, .evo-results td { padding: 10px 8px; border-bottom: 1px solid var(--border); text-align: right; }
 .evo-results th:first-child { text-align: left; }
 .evo-results thead th { background: var(--soft); color: var(--muted); font-weight: 500; }
-.evo-results tbody tr:first-child { font-weight: 600; }
+.evo-results:not(.evo-overview) tbody tr:first-child { font-weight: 600; }
+.evo-overview { margin-bottom: 16px; }
+.evo-overview caption { text-align: left; font-weight: 600; padding-bottom: 8px; }
+.evo-overview :is(th, td) { padding-block: 6px; }
+.evo-overview tbody tr { cursor: pointer; }
+.evo-overview tbody tr:hover { background: var(--soft); }
+.evo-overview tbody tr.active { background: var(--blue-bg); color: var(--blue); font-weight: 600; }
+.evo-overview button { font: inherit; color: inherit; padding: 0; }
 .evo-results tbody th { font-weight: inherit; }
 .evo-results tbody tr:last-child > * { border-bottom: 0; }
 .evo-missing { margin-block: 20px; background: var(--amber-bg); color: var(--amber); padding: 14px; border-radius: 8px; }

@@ -100,6 +100,24 @@ test('Only complete per-seed evidence contributes to a comparison and metric dir
   assert.match(render(scopeFor(candidate, 'score', { stage: 'confirm' })), /暂无实测/)
 })
 
+test('All metrics compares paired values and marks unpaired summaries above the seed details', () => {
+  const row = {
+    ...matched, baseline_metrics: { metric_a: 99, metric_c: 0 }, metrics: { metric_a: 100, metric_c: 3 },
+    pairs: [{
+      seed: 1, baseline: { metric_a: 200, metric_b: 8 }, candidate: { metric_a: 153, metric_b: 10 },
+      delta: { metric_a: -47, metric_b: 2 },
+    }],
+  }
+  const selection = scopeFor({ ...candidate, measurements: [row] }, 'metric_b')
+  const html = renderToStaticMarkup(createElement(Measurements, { selection, t, direction: '' }))
+  const [overview, details] = html.split('</table>')
+  assert.match(overview, /全部指标对比/)
+  assert.match(overview, /metric_a<\/button><\/th><td>200<\/td><td>153<\/td><td>−47 \(−23.5%\)/)
+  assert.match(overview, /aria-pressed="true">metric_b<\/button><\/th><td>8<\/td><td>10<\/td><td>\+2 \(\+25.0%\)/)
+  assert.match(overview, /metric_c.*汇总值（未配对）.*<td>0<\/td><td>3<\/td><td>\+3<\/td>/)
+  assert.match(details, /中位数/)
+})
+
 test('Code changes show the supplied diff and repair count but keep raw commits behind the drawer', () => {
   const node = { ...candidate, precheck: true, repairs: 3, commit: 'internal-commit',
     diff: [{ path: 'src/a.py', patch: '-a\n+b' }] }

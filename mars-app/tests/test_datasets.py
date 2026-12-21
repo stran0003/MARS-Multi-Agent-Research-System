@@ -4,7 +4,7 @@ from pathlib import Path
 
 from mars import api
 from mars_app import onboarding_routes
-from test_figures import archive as archive
+from test_charts import archive as archive
 
 
 def test_http_300_links_three_datasets_and_read_only_inspection(archive, tmp_path):

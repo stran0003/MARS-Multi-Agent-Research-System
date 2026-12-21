@@ -141,3 +141,20 @@ def test_set_key_writes_replaces_and_removes(config: Path) -> None:
         mc.set_key(config, cfg, "PATH", "x")  # only the configured key variables can be written
     with pytest.raises(ValueError):
         mc.set_key(config, cfg, "MARS_INTRANET_API_KEY", "a\nEVIL=1")
+
+
+def test_coder_agent_field_survives_model_form_and_validates_values():
+    cfg = {
+        'providers': {'p': {'api_base': 'https://example.org/v1', 'api_key_env': 'LOCAL_KEY'}},
+        'roles': {
+            name: {'provider': 'p', 'model': 'model', 'max_tokens': 100, 'timeout': 1}
+            for name in ('strong', 'fast', 'coder')
+        },
+    }
+    cfg['roles']['coder']['agent'] = 'zcode'
+    assert mc.merge(cfg, cfg)['roles']['coder']['agent'] == 'zcode'
+    assert not mc.validate(cfg)
+    cfg['roles']['coder']['agent'] = 'aider'
+    assert any('agent' in message for message in mc.validate(cfg))
+    cfg['roles']['coder']['agent'] = 'unverified'
+    assert any('agent' in message for message in mc.validate(cfg))

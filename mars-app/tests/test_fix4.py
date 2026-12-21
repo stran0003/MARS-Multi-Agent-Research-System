@@ -47,4 +47,3 @@ def test_declaration_and_experiment_http_supply_display_fields(research_api, mon
     assert columns['metrics.params']['zh'] == '参数个数'
     row = next(r for r in client.get('/api/experiments').json() if r['id'] == eid)
     assert row['display']['short_id'] == eid[:8] and row['display']['cells']['metrics.params'] == '4'
-    assert client.get('/api/experiments/' + eid).json()['display'] == row['display']

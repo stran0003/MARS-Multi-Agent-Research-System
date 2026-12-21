@@ -1,4 +1,4 @@
-"""Shared installation results, automatic source versioning and shared model save regression."""
+"""Automatic source versioning and shared model save regression."""
 import copy
 import json
 import shutil
@@ -6,28 +6,10 @@ from pathlib import Path
 
 import yaml
 
-from mars import api
-from mars_app import main, models_config
+from mars_app import models_config
 from mars_app.projects import ProjectStore
-from test_research_control import research_api
 
 ROOT = Path(__file__).resolve().parents[2]
-
-
-def test_settings_doctor_uses_same_facade_and_saved_report(research_api, monkeypatch):
-    root, client = research_api
-    calls = []
-    report = {'ok': False, 'project_root': str(root), 'checked_at': 1, 'checks': [
-        {'name': 'System sandbox', 'ok': False, 'detail': 'sandbox unavailable', 'fix': 'Check permissions', 'seconds': .1}]}
-    def doctor(*, project_root=None, refresh=True):
-        calls.append((str(project_root), refresh))
-        return report
-    monkeypatch.setattr(api, 'doctor', doctor)
-    first = client.get('/api/doctor')
-    second = client.post('/api/doctor')
-    assert first.status_code == second.status_code == 200
-    assert first.json() == second.json() == report
-    assert calls == [(str(root), False), (str(root), True)]
 
 
 def test_opening_unversioned_toy_creates_initial_copy_without_changing_source(tmp_path, monkeypatch):

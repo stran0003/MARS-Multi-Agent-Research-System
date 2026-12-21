@@ -31,7 +31,9 @@ def _human(n: float) -> str:
 
 
 def _git(*args: str, timeout: int = 600) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", *args], capture_output=True, text=True, encoding="utf-8", timeout=timeout)
+    return subprocess.run(
+        ["git", *args], capture_output=True, text=True, encoding="utf-8", timeout=timeout, check=False
+    )
 
 
 def _source(value: str, root: Path) -> Path | None:

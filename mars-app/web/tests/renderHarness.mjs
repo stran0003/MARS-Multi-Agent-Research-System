@@ -8,7 +8,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { renderToStaticMarkup } from 'react-dom/server';
 const require = createRequire(import.meta.url);
-export function harness({ realReact = false, workbenchApi, lang = 'zh', api = {}, workbench = {}, reports = {}, current = {}, notifications = {}, markdown = ReactMarkdown, remark = remarkGfm, transport, projects = [], datasets = [], localValues = {}, clipboard = { writeText: async () => {} }, confirm = async () => true } = {}) {
+export function harness({ realReact = false, workbenchApi, lang = 'zh', api = {}, workbench = {}, reports = {}, current = {}, markdown = ReactMarkdown, remark = remarkGfm, transport, projects = [], datasets = [], localValues = {}, clipboard = { writeText: async () => {} }, confirm = async () => true } = {}) {
   const cache = new Map(), states = [], deps = [], effects = [], cleanups = [], listeners = new Map();
   let cursor = 0, rendering = false;
   const initial = (v) => typeof v === 'function' ? v() : v;
@@ -39,8 +39,8 @@ export function harness({ realReact = false, workbenchApi, lang = 'zh', api = {}
       if (/\/prefs$/.test(name)) return { useT: () => t, usePrefs: () => ({ lang, theme: 'light', setLang() {}, setTheme() {} }) };
       if (workbenchApi && name.endsWith('/api') && path.includes('workbench')) return workbenchApi;
       if (transport && /\/(api|workbench|commandClient)$/.test(name)) return load(resolve('src', name.split('/').at(-1) + '.ts'));
-      if (/\/projects$/.test(name)) return { useProjects: () => ({ current: { id: 'copy', connected: true, ...current }, projects, datasets, defaultParent: '', reload: async () => {}, select() {} }), readLocal: (key, fallback) => localValues[key] ?? fallback, writeLocal(key, value) { localValues[key] = value; }, markSeen() {}, visitKey: () => '', projectIdentity: (p) => load(resolve('src/projects.tsx')).projectIdentity(p) };
-      if (/\/api$/.test(name)) return { api: { jobs: async () => ({ tasks: [] }), discussionCurrent: async () => null, ...api }, studyHref: (run) => load(resolve('src/api.ts')).studyHref(run), projectUrl: (s) => s, setApiProject: () => {}, request: api.request ?? (async (path) => {
+      if (/\/projects$/.test(name)) return { useProjects: () => ({ current: { id: 'copy', connected: true, ...current }, projects, datasets, defaultParent: '', reload: async () => {}, select() {} }), readLocal: (key, fallback) => localValues[key] ?? fallback, writeLocal(key, value) { localValues[key] = value; }, projectIdentity: (p) => load(resolve('src/projects.tsx')).projectIdentity(p) };
+      if (/\/api$/.test(name)) return { api: { jobs: async () => ({ tasks: [] }), discussionCurrent: async () => null, ...api }, projectUrl: (s) => s, setApiProject: () => {}, request: api.request ?? (async (path) => {
         if (path === '/api/dashboard') {
           const tasks = (await api.jobs?.())?.tasks ?? [];
           return { active: tasks.filter((task) => ['running', 'waiting_model'].includes(task.state)),
@@ -51,10 +51,8 @@ export function harness({ realReact = false, workbenchApi, lang = 'zh', api = {}
         if (path.startsWith('/api/activity/')) return [];
         throw new Error('Unmocked request ' + path);
       }) };
-      if (/\/workbench$/.test(name)) return { workbench: { presets: async () => [], memoryQuery: async () => ({ items: [], total: 0, offset: 0, limit: 24, next_offset: null }), memoryRead: async () => ({ items: [], total: 0, offset: 0, limit: 24, next_offset: null }), ...workbench } };
+      if (/\/workbench$/.test(name)) return { workbench };
       if (/\/commandClient$/.test(name)) return { reports, commands: api.commands ?? {} };
-      if (/\/activity$/.test(name)) return { useInbox: () => ({ items: [], dismiss() {} }), markSeen() {}, needsAttention: () => false };
-      if (/\/notify$/.test(name)) return { useAlertNotifications() {}, useNotificationPermission: () => ({ permission: 'denied', canRequest: true, request() {}, ...notifications }) };
       if (/\/ExecutionEnvironment$/.test(name)) return { useExecutionEnvironment: () => ({ ready: true, environment: 'local', options: [] }), ExecutionEnvironmentPicker: () => null };
       if (/\/Confirm$/.test(name)) return { useConfirm: () => confirm };
       if (name === 'react-markdown') return { __esModule: true, default: markdown };

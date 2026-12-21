@@ -267,3 +267,18 @@ def test_existing_project_can_bring_its_code_in(tmp_path: Path) -> None:
     assert moved["config"]["datasets"][0] == {"name": "a", "data": str(repo / "model.py"), "config": "configs/a.yaml"}  # data stays put
     with pytest.raises(ValueError):
         store.code_in(project["id"])  # already inside
+
+
+def test_project_settings_keep_tool_and_mcp_declarations(tmp_path):
+    store = ProjectStore(tmp_path / 'registry', tmp_path / 'core')
+    root = tmp_path / 'project'
+    (root / '.mars').mkdir(parents=True)
+    extensions = {
+        'tools': [{'name': 'sample', 'description': 'Sample tool', 'command': ['python']}],
+        'mcp_servers': {'local': {'command': ['python'], 'env': {'KEY': 'LOCAL_KEY_ENV'}}},
+    }
+    (root / '.mars/project.yaml').write_text(yaml.safe_dump({'schema_version': 2, 'name': 'Project', **extensions}))
+    store.register(root)
+    project = store.list()[0]
+    updated = store.update(project['id'], project['config'])
+    assert all(updated['config'][key] == value for key, value in extensions.items())

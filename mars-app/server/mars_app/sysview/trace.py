@@ -118,7 +118,7 @@ def composition(texts, roles, node):
             cat = _cat(m.group(1), m.group(2))
             add(cat, end - m.start())
             if cat == '收到的产物':
-                received.append(dict(id=m.group(2), chars=end - m.start(), text=first[m.end():end].strip()[:4000]))
+                received.append({'id': m.group(2), 'chars': end - m.start(), 'text': first[m.end():end].strip()[:4000]})
         rest = texts[1:]
     else:
         rest = texts
@@ -142,21 +142,21 @@ def instance(tag, node, texts, output, family):
     out_ids = PID.findall(output or '')
     role_ids = PID.findall(role)
     if family:
-        return dict(inst=family, target=family, ikind='route')
+        return {'inst': family, 'target': family, 'ikind': 'route'}
     if tag.startswith('step1.propose') and out_ids:
-        return dict(inst=out_ids[0], target=out_ids[0], ikind='proposer')
+        return {'inst': out_ids[0], 'target': out_ids[0], 'ikind': 'proposer'}
     if tag.startswith('step1.revise') and role_ids:
-        return dict(inst=role_ids[0], target=role_ids[0], ikind='proposer')
+        return {'inst': role_ids[0], 'target': role_ids[0], 'ikind': 'proposer'}
     if tag.startswith('step1.critique'):
         target = out_ids[0] if out_ids else (role_ids[0] if role_ids else '')
         if tag.endswith('peer') or '.peer' in tag:
             i = role.find('peer 的方案')
             mine = PID.findall(role[i:i + 4000]) if i >= 0 else []
-            return dict(inst=mine[0] if mine else '', target=target, ikind='peer')
-        return dict(inst='Reviewer', target=target, ikind='reviewer')
+            return {'inst': mine[0] if mine else '', 'target': target, 'ikind': 'peer'}
+        return {'inst': 'Reviewer', 'target': target, 'ikind': 'reviewer'}
     if tag.startswith('step1.judge'):
-        return dict(inst='', target='、'.join(sorted(set(out_ids))), ikind='judge')
-    return dict(inst='', target='', ikind='')
+        return {'inst': '', 'target': '、'.join(sorted(set(out_ids))), 'ikind': 'judge'}
+    return {'inst': '', 'target': '', 'ikind': ''}
 
 
 def _text(m):
@@ -179,7 +179,7 @@ def runs(project):
         f = r / 'llm_calls.jsonl'
         if r.is_dir() and (f.exists() or (r / 'contract.yaml').exists()):     # 刚启动、还没调过模型的研究也列出来
             st = (f if f.exists() else r / 'contract.yaml').stat()
-            out.append(dict(name=r.name, size=st.st_size if f.exists() else 0, mtime=st.st_mtime))
+            out.append({'name': r.name, 'size': st.st_size if f.exists() else 0, 'mtime': st.st_mtime})
     out.sort(key=lambda x: -x['mtime'])
     return out
 
@@ -191,11 +191,12 @@ def _calls(run):
         return []
     if _cache.get(str(f), (None,))[0] != key:
         rows = []
-        for n, line in enumerate(open(f, encoding='utf-8')):
-            try:
-                rows.append((n, json.loads(line)))
-            except ValueError:
-                pass
+        with f.open(encoding='utf-8') as stream:
+            for n, line in enumerate(stream):
+                try:
+                    rows.append((n, json.loads(line)))
+                except ValueError:
+                    pass
         _cache[str(f)] = (key, rows)
     return _cache[str(f)][1]
 
@@ -210,7 +211,7 @@ def pretest_windows(run, calls):
     judged = sorted(_ts(c.get('ts')) for _, c in calls if (c.get('tag') or '').startswith('step1.judge'))
     for f in sorted((run / 'step1').glob('r*/pretest.json')):
         try:
-            status = json.load(open(f, encoding='utf-8')).get('status')
+            status = _cf.read_json(f).get('status')
         except (OSError, ValueError):
             continue
         end = f.stat().st_mtime if status != 'running' else float('inf')
@@ -228,19 +229,19 @@ def _summary(project, n, c, nxt, wins=()):
     coder = is_coder(c.get('tag'))
     if coder and in_pretest(wins, _ts(c.get('ts'))):
         node = 'pretest'
-    msgs = [dict(role=m.get('role'), chars=len(_text(m))) for m in c.get('prompt') or []]
+    msgs = [{'role': m.get('role'), 'chars': len(_text(m))} for m in c.get('prompt') or []]
     texts = [_text(m) for m in c.get('prompt') or []]
-    item = dict(i=n, kind='llm', ts=_ts(c.get('ts')), tag=c.get('tag'), node=node, family=c.get('family') or '',
-                iteration=c.get('iteration'), model=c.get('model'), role=c.get('role'), tin=c.get('input_tokens'),
-                tout=c.get('output_tokens'), secs=c.get('seconds'), requested=c.get('requested_role'), first=c.get('first_token_s'), ok=bool(c.get('ok', True)),
-                out_chars=len(c.get('output') or ''), msgs=msgs, tpl=tpl, coder=coder)
+    item = {'i': n, 'kind': 'llm', 'ts': _ts(c.get('ts')), 'tag': c.get('tag'), 'node': node, 'family': c.get('family') or '',
+                'iteration': c.get('iteration'), 'model': c.get('model'), 'role': c.get('role'), 'tin': c.get('input_tokens'),
+                'tout': c.get('output_tokens'), 'secs': c.get('seconds'), 'requested': c.get('requested_role'), 'first': c.get('first_token_s'), 'ok': bool(c.get('ok', True)),
+                'out_chars': len(c.get('output') or ''), 'msgs': msgs, 'tpl': tpl, 'coder': coder}
     if not c.get('prompt'):
         item.update(kind='fail', ok=False)
         return item
     man = None
     if c.get('context_manifest') and (project / c['context_manifest']).exists():
-        man = json.load(open(project / c['context_manifest'], encoding='utf-8'))
-    pack = dict(collect_skipped=coder)   # 编码智能体不走收集
+        man = _cf.read_json(project / c['context_manifest'])
+    pack = {'collect_skipped': coder}   # 编码智能体不走收集
     if man:
         ents, drop = man.get('entries', []), man.get('dropped', [])
         srcs, kinds, prec, step_own = {}, {}, {'full': 0, 'summary': 0, 'card': 0, 'index': 0}, 0
@@ -261,11 +262,11 @@ def _summary(project, n, c, nxt, wins=()):
         mem = man.get('memory') or {}
         pack.update(budget=man.get('budget'), used=man.get('tokens'), reserved=man.get('reserved_tokens'),
                     collected=sum(kinds.values()), kinds=kinds, srcs=srcs, prec=prec, dropped=len(drop), step_own=step_own,
-                    summ=dict(model=sum(str(e.get('summarizer', '')).startswith('model:') for e in ents + drop),
-                              program=sum(e.get('summarizer') == 'program:head' for e in ents + drop),
-                              cached=sum(bool(e.get('summary_cached')) for e in ents + drop)),
-                    mem=dict(stage=mem.get('stage'), chars=mem.get('chars'), quota=mem.get('quota'),
-                             nearest=len(mem.get('nearest') or []), calls=mem.get('model_calls')) if mem else None)
+                    summ={'model': sum(str(e.get('summarizer', '')).startswith('model:') for e in ents + drop),
+                              'program': sum(e.get('summarizer') == 'program:head' for e in ents + drop),
+                              'cached': sum(bool(e.get('summary_cached')) for e in ents + drop)},
+                    mem={'stage': mem.get('stage'), 'chars': mem.get('chars'), 'quota': mem.get('quota'),
+                             'nearest': len(mem.get('nearest') or []), 'calls': mem.get('model_calls')} if mem else None)
     item['pack'] = pack
     # 渲染与拼消息
     role = role_parts(tpl, texts[1] if len(texts) > 1 else '')
@@ -274,11 +275,11 @@ def _summary(project, n, c, nxt, wins=()):
     schema = any(t.startswith('只输出一个 JSON') for t in texts)
     if schema:
         rsrc.append('schema')
-    item['render'] = dict(tpl=tpl, keys=[k['key'] for k in role['keys']], sources=rsrc)
+    item['render'] = {'tpl': tpl, 'keys': [k['key'] for k in role['keys']], 'sources': rsrc}
     comp, received = composition(texts, [m['role'] for m in msgs], 'coder' if coder else node)
     item.update(instance(c.get('tag'), node, texts, c.get('output'), c.get('family') or ''))
     item['comp'] = comp
-    item['received'] = [dict(id=r['id'], chars=r['chars']) for r in received]
+    item['received'] = [{'id': r['id'], 'chars': r['chars']} for r in received]
     item['schema'] = schema
     item['repair'] = bool(nxt and nxt.get('tag', '').startswith((c.get('tag') or '') + ':repair'))
     item['is_repair'] = ':repair' in (c.get('tag') or '')
@@ -299,56 +300,57 @@ def trace(project, run, since=0):
     markers, acts, step2_started = [], [], False
     for f in sorted((run / 'step1').glob('r*/research_log.json')):     # 调研问题在文献记忆里已有答案时不联网，直接复用证据卡
         try:
-            rows = json.load(open(f, encoding='utf-8'))
+            rows = _cf.read_json(f)
         except (OSError, ValueError):
             continue
         for row in rows if isinstance(rows, list) else []:
             if isinstance(row, dict) and 'reused' in row:
-                acts.append(dict(kind='skip', ts=f.stat().st_mtime, node='research', tag='step1.research.reuse', secs=0, ok=True, family='',
-                                 label=f"复用文献记忆里的 {row['reused']} 张证据卡，联网检索 {row.get('external_queries', 0)} 次"))
+                acts.append({'kind': 'skip', 'ts': f.stat().st_mtime, 'node': 'research', 'tag': 'step1.research.reuse', 'secs': 0, 'ok': True, 'family': '',
+                                 'label': f"复用文献记忆里的 {row['reused']} 张证据卡，联网检索 {row.get('external_queries', 0)} 次"})
     ev = run / 'events.jsonl'
     if ev.exists():
-        for line in open(ev, encoding='utf-8'):
-            try:
-                e = json.loads(line)
-            except ValueError:
-                continue
-            st = e.get('stage')
-            if st == 'step2':
-                step2_started = True
-            if st in ('graph', 'step1', 'step2'):
-                markers.append(dict(ts=_ts(e.get('ts')), text=e.get('message', ''), stage=st))
-            elif st == 'activity' and e.get('tag') == 'step1.research.local' and e.get('status') == 'completed':
-                acts.append(dict(kind='skip', ts=_ts(e.get('finished') or e.get('ts')), node='research', tag='step1.research.local',
-                                 label=e.get('message', '外部调研已关闭，仅使用项目资料'), secs=0, ok=True, family=''))
-            elif st == 'pretest':
-                ok = bool(e.get('passed'))
-                acts.append(dict(kind='pretest', ts=_ts(e.get('ts')), node='pretest', tag='step1.pretest', secs=0, ok=ok,
-                                 family=e.get('proposal') or '', act='pretest:' + (e.get('proposal') or ''),
-                                 label=f"{e.get('proposal') or ''} {e.get('message', '方案小测完成')}：{'通过' if ok else '未通过'}"))
-            elif st == 'activity' and e.get('status') in ('completed', 'failed'):
-                tag = e.get('tag') or ''
-                msg = e.get('message', '')
-                if not tag:     # 当前内核的检查与评测动作不带标签，按消息开头归类
-                    if msg.startswith(('检查 ', '构建检查')):
-                        tag = 'step2.checks'
-                    elif msg.startswith(('预筛', '筛选评测', '多种子确认', '全预算复验', '复验')):
-                        tag = 'step2.' + ('prequick' if msg.startswith('预筛') else 'confirm' if msg.startswith('多种子')
-                                          else 'verify' if '复验' in msg[:6] else 'screen')
-                node, _ = node_of(tag)
-                research_tool = tag.startswith(('step1.sources', 'step1.fetch')) or (tag.startswith('tool.') and not step2_started)
-                if tag.startswith('tool.') and step2_started:      # Step 2 里模型点名用的只读诊断工具，记在预训练检查名下
-                    acts.append(dict(kind='tool', ts=_ts(e.get('finished') or e.get('ts')), node='pretrain', tag=tag, label=msg[:120],
-                                     secs=e.get('seconds'), ok=e.get('status') == 'completed', family=e.get('family') or '',
-                                     act=e.get('activity_id') or '', err=(e.get('error') or '')[:300]))
+        with ev.open(encoding='utf-8') as stream:
+            for line in stream:
+                try:
+                    e = json.loads(line)
+                except ValueError:
                     continue
-                coder_tool = not tag and msg.startswith(('读取文件', '写入文件', '修改文件', '执行命令'))
-                if node in ('checks', 'evaluate') or research_tool or coder_tool:
-                    kind = 'tool' if (research_tool or coder_tool) else ('check' if node == 'checks' else 'eval')
-                    acts.append(dict(kind=kind, ts=_ts(e.get('finished') or e.get('ts')),
-                                     node='rtools' if research_tool else 'ctools' if coder_tool else node,
-                                     tag=tag or 'tool', label=msg[:120], secs=e.get('seconds'), ok=e.get('status') == 'completed',
-                                     family=e.get('family') or '', act=e.get('activity_id') or '', err=(e.get('error') or '')[:300]))
+                st = e.get('stage')
+                if st == 'step2':
+                    step2_started = True
+                if st in ('graph', 'step1', 'step2'):
+                    markers.append({'ts': _ts(e.get('ts')), 'text': e.get('message', ''), 'stage': st})
+                elif st == 'activity' and e.get('tag') == 'step1.research.local' and e.get('status') == 'completed':
+                    acts.append({'kind': 'skip', 'ts': _ts(e.get('finished') or e.get('ts')), 'node': 'research', 'tag': 'step1.research.local',
+                                     'label': e.get('message', '外部调研已关闭，仅使用项目资料'), 'secs': 0, 'ok': True, 'family': ''})
+                elif st == 'pretest':
+                    ok = bool(e.get('passed'))
+                    acts.append({'kind': 'pretest', 'ts': _ts(e.get('ts')), 'node': 'pretest', 'tag': 'step1.pretest', 'secs': 0, 'ok': ok,
+                                     'family': e.get('proposal') or '', 'act': 'pretest:' + (e.get('proposal') or ''),
+                                     'label': f"{e.get('proposal') or ''} {e.get('message', '方案小测完成')}：{'通过' if ok else '未通过'}"})
+                elif st == 'activity' and e.get('status') in ('completed', 'failed'):
+                    tag = e.get('tag') or ''
+                    msg = e.get('message', '')
+                    if not tag:     # 当前内核的检查与评测动作不带标签，按消息开头归类
+                        if msg.startswith(('检查 ', '构建检查')):
+                            tag = 'step2.checks'
+                        elif msg.startswith(('预筛', '筛选评测', '多种子确认', '全预算复验', '复验')):
+                            tag = 'step2.' + ('prequick' if msg.startswith('预筛') else 'confirm' if msg.startswith('多种子')
+                                              else 'verify' if '复验' in msg[:6] else 'screen')
+                    node, _ = node_of(tag)
+                    research_tool = tag.startswith(('step1.sources', 'step1.fetch')) or (tag.startswith('tool.') and not step2_started)
+                    if tag.startswith('tool.') and step2_started:      # Step 2 里模型点名用的只读诊断工具，记在预训练检查名下
+                        acts.append({'kind': 'tool', 'ts': _ts(e.get('finished') or e.get('ts')), 'node': 'pretrain', 'tag': tag, 'label': msg[:120],
+                                         'secs': e.get('seconds'), 'ok': e.get('status') == 'completed', 'family': e.get('family') or '',
+                                         'act': e.get('activity_id') or '', 'err': (e.get('error') or '')[:300]})
+                        continue
+                    coder_tool = not tag and msg.startswith(('读取文件', '写入文件', '修改文件', '执行命令'))
+                    if node in ('checks', 'evaluate') or research_tool or coder_tool:
+                        kind = 'tool' if (research_tool or coder_tool) else ('check' if node == 'checks' else 'eval')
+                        acts.append({'kind': kind, 'ts': _ts(e.get('finished') or e.get('ts')),
+                                         'node': 'rtools' if research_tool else 'ctools' if coder_tool else node,
+                                         'tag': tag or 'tool', 'label': msg[:120], 'secs': e.get('seconds'), 'ok': e.get('status') == 'completed',
+                                         'family': e.get('family') or '', 'act': e.get('activity_id') or '', 'err': (e.get('error') or '')[:300]})
     if since == 0:
         items += acts + human(run)
     for x in items:
@@ -359,16 +361,16 @@ def trace(project, run, since=0):
         if c.get('role') and c.get('model'):
             used.setdefault(c['role'], {}).setdefault(c['model'], 0)
             used[c['role']][c['model']] += 1
-    return dict(run=run.name, total=len(calls), items=items, markers=markers if since == 0 else [],
-                last=calls[-1][0] + 1 if calls else 0, models={r: max(m, key=m.get) for r, m in used.items()})
+    return {'run': run.name, 'total': len(calls), 'items': items, 'markers': markers if since == 0 else [],
+                'last': calls[-1][0] + 1 if calls else 0, 'models': {r: max(m, key=m.get) for r, m in used.items()}}
 
 
 SUMMARY_KEYS = ('summarizer', 'original_chars', 'summary_chars', 'summary_cached', 'summary_error')
 
 
 def _entry(e, dropped=False):
-    out = dict(kind=e.get('kind'), id=e.get('id'), precision='丢弃' if dropped else e.get('precision'), tokens=e.get('tokens'),
-               source=e.get('source', ''), src=source_of(e), score=e.get('score'), priority=e.get('priority'))
+    out = {'kind': e.get('kind'), 'id': e.get('id'), 'precision': '丢弃' if dropped else e.get('precision'), 'tokens': e.get('tokens'),
+               'source': e.get('source', ''), 'src': source_of(e), 'score': e.get('score'), 'priority': e.get('priority')}
     out.update({k: e[k] for k in SUMMARY_KEYS if e.get(k) not in (None, '', False)})
     return out
 
@@ -377,21 +379,21 @@ def call_view(project, n, c, man=None):
     """一次调用的完整内容：消息原文、上下文条目清单（来源、精度、谁做的摘要）、预算、输出。c 是调用记录。"""
     m = c.get('context_manifest')
     if man is None:
-        man = json.load(open(project / m, encoding='utf-8')) if m and (project / m).exists() else {}
+        man = _cf.read_json(project / m) if m and (project / m).exists() else {}
     entries = [_entry(e) for e in man.get('entries', [])] + [_entry(e, True) for e in man.get('dropped', [])]
     texts = [_text(x) for x in c.get('prompt') or []]
     node, tpl = node_of(c.get('tag'), c.get('role'))
     if is_coder(c.get('tag')):
         node = 'coder'
     _, received = composition(texts, [x.get('role') for x in c.get('prompt') or []], node)
-    return dict(i=n, tag=c.get('tag'), received=received, messages=[dict(role=x.get('role'), text=_text(x)) for x in c.get('prompt') or []],
-                output=(c.get('output') or '')[:20000], entries=entries, manifest=m,
-                segments=segments(texts[0] if texts else '', entries) if node != 'coder' else [],
-                role=role_parts(tpl, texts[1] if len(texts) > 1 else '') if node != 'coder' else None,
-                meta=dict(budget=man.get('budget'), reserved=man.get('reserved_tokens'), used=man.get('tokens'),
-                          memory=man.get('memory'), model=c.get('model'), role=c.get('role'), ts=c.get('ts'),
-                          tin=c.get('input_tokens'), tout=c.get('output_tokens'), secs=c.get('seconds'),
-                          family=c.get('family'), iteration=c.get('iteration')))
+    return {'i': n, 'tag': c.get('tag'), 'received': received, 'messages': [{'role': x.get('role'), 'text': _text(x)} for x in c.get('prompt') or []],
+                'output': (c.get('output') or '')[:20000], 'entries': entries, 'manifest': m,
+                'segments': segments(texts[0] if texts else '', entries) if node != 'coder' else [],
+                'role': role_parts(tpl, texts[1] if len(texts) > 1 else '') if node != 'coder' else None,
+                'meta': {'budget': man.get('budget'), 'reserved': man.get('reserved_tokens'), 'used': man.get('tokens'),
+                          'memory': man.get('memory'), 'model': c.get('model'), 'role': c.get('role'), 'ts': c.get('ts'),
+                          'tin': c.get('input_tokens'), 'tout': c.get('output_tokens'), 'secs': c.get('seconds'),
+                          'family': c.get('family'), 'iteration': c.get('iteration')}}
 
 
 def call_messages(run, n):
@@ -428,7 +430,7 @@ def human(run):
     if not f.exists():
         return []
     try:
-        data = json.load(open(f, encoding='utf-8'))
+        data = _cf.read_json(f)
     except ValueError:
         return []
     out = []
@@ -441,9 +443,9 @@ def human(run):
         if kind == 'contract':
             approved = isinstance(ans, dict) and ans.get('approve') is True or ans is True
             c = (a.get('payload') or {}).get('contract') or {}
-            out.append(dict(kind='human', node='start', tag='human.start', ts=ts, secs=wait, ok=approved, family='',
-                            label=('研究约定已确认：' if approved else '研究约定未获确认：') + (c.get('title') or c.get('id') or ''),
-                            detail=dict(objective=c.get('objective', ''), constraints=c.get('constraints', []))))
+            out.append({'kind': 'human', 'node': 'start', 'tag': 'human.start', 'ts': ts, 'secs': wait, 'ok': approved, 'family': '',
+                            'label': ('研究约定已确认：' if approved else '研究约定未获确认：') + (c.get('title') or c.get('id') or ''),
+                            'detail': {'objective': c.get('objective', ''), 'constraints': c.get('constraints', [])}})
         elif kind == 'proposals':
             if isinstance(ans, dict):
                 decision = ans.get('decision')
@@ -457,12 +459,12 @@ def human(run):
                 chosen = ans if isinstance(ans, list) else []
                 action = '选定' if chosen else '已答复'
             label = '选定进入 Step 2 的路线：' + '、'.join(chosen) if chosen else '路线审批：' + action
-            out.append(dict(kind='human', node='approval', tag='human.approve', ts=ts, secs=wait, ok=True, family='',
-                            label=label, selected=chosen))
+            out.append({'kind': 'human', 'node': 'approval', 'tag': 'human.approve', 'ts': ts, 'secs': wait, 'ok': True, 'family': '',
+                            'label': label, 'selected': chosen})
         elif kind == 'conclusion':
-            out.append(dict(kind='human', node='finish', tag='human.conclude', ts=ts, secs=wait, ok=True, family='',
-                            label=('结论已退回' if isinstance(ans, dict) and ans.get('decision') == 'return' else
-                                   '结论审批已停止' if isinstance(ans, dict) and (ans.get('decision') == 'stop' or ans.get('approve') is False) else '结论已答复')))
+            out.append({'kind': 'human', 'node': 'finish', 'tag': 'human.conclude', 'ts': ts, 'secs': wait, 'ok': True, 'family': '',
+                            'label': ('结论已退回' if isinstance(ans, dict) and ans.get('decision') == 'return' else
+                                   '结论审批已停止' if isinstance(ans, dict) and (ans.get('decision') == 'stop' or ans.get('approve') is False) else '结论已答复')})
     return out
 
 
@@ -486,17 +488,17 @@ def segments(first, entries):
         e = by_id.get(mk.group(2), {})
         out.append(dict(kind=mk.group(1), id=mk.group(2), text=first[mk.end():end].strip()[:12000], chars=end - mk.start(),
                         source=e.get('source', ''), precision=e.get('precision'), score=e.get('score'), tokens=e.get('tokens'), priority=e.get('priority'),
-                        src=source_of(dict(kind=mk.group(1), id=mk.group(2))), **{k: e[k] for k in SUMMARY_KEYS if k in e}))
+                        src=source_of({'kind': mk.group(1), 'id': mk.group(2)}), **{k: e[k] for k in SUMMARY_KEYS if k in e}))
     head = first[:marks[0].start()].strip() if marks else first.strip()
     if head:
-        out.insert(0, dict(kind='', id='开头说明', text=head[:4000], chars=len(head), source='', precision=None, score=None, tokens=None, src=None))
+        out.insert(0, {'kind': '', 'id': '开头说明', 'text': head[:4000], 'chars': len(head), 'source': '', 'precision': None, 'score': None, 'tokens': None, 'src': None})
     return out
 
 
 def role_parts(tpl, text):
     """角色说明（第 2 条消息）由哪个模板渲染、每个占位符换成了什么。按模板里占位符前后的原文在实际文本里定位。"""
     if not tpl or not (_cf.KERNEL_PROMPTS / tpl).exists():
-        return dict(tpl=None, path=None, keys=[])
+        return {'tpl': None, 'path': None, 'keys': []}
     t = (_cf.KERNEL_PROMPTS / tpl).read_text(encoding='utf-8')
     pieces = re.split(r'\{\{(\w+)\}\}', t)
     keys, pos = [], 0
@@ -520,9 +522,9 @@ def role_parts(tpl, text):
             if b < 0:
                 b = len(text)
             value, pos = text[start:b], b
-        keys.append(dict(key=key, src=KEY_SOURCE.get(key, 'artifacts'), found=found,
-                         chars=len(value.strip()), preview=value.strip()[:300]))
-    return dict(tpl=tpl, path=str(_cf.KERNEL_PROMPTS / tpl), keys=keys)
+        keys.append({'key': key, 'src': KEY_SOURCE.get(key, 'artifacts'), 'found': found,
+                         'chars': len(value.strip()), 'preview': value.strip()[:300]})
+    return {'tpl': tpl, 'path': str(_cf.KERNEL_PROMPTS / tpl), 'keys': keys}
 
 
 def _clip(v, n=20000):
@@ -541,16 +543,16 @@ def activity(run, act):
         fs = sorted(run.glob(f'step1/r*/pretests/{pid}.json'), key=lambda f: f.stat().st_mtime)
         if not fs:
             return None
-        rec = json.load(open(fs[-1], encoding='utf-8'))
-        return dict(kind='pretest', file=str(fs[-1]), record=_clip(rec, 60000))
+        rec = _cf.read_json(fs[-1])
+        return {'kind': 'pretest', 'file': str(fs[-1]), 'record': _clip(rec, 60000)}
     if not re.fullmatch(r'activity-[0-9a-f]+', act or ''):
         return None
     f = run / 'activity' / f'{act}.json'
     if not f.exists():
         return None
-    d = json.load(open(f, encoding='utf-8'))
+    d = _cf.read_json(f)
     lab = d.get('label')
-    return dict(kind='activity', file=str(f), label=lab.get('zh') if isinstance(lab, dict) else lab, status=d.get('status'),
-                started=d.get('started'), finished=d.get('finished'), seconds=d.get('seconds'), error=d.get('error'),
-                family=d.get('family'), iteration=d.get('iteration'), parent=d.get('parent_activity'), tag=d.get('tag'),
-                inputs=_clip(d.get('inputs')), output=_clip(d.get('output')), artifact=d.get('artifact'))
+    return {'kind': 'activity', 'file': str(f), 'label': lab.get('zh') if isinstance(lab, dict) else lab, 'status': d.get('status'),
+                'started': d.get('started'), 'finished': d.get('finished'), 'seconds': d.get('seconds'), 'error': d.get('error'),
+                'family': d.get('family'), 'iteration': d.get('iteration'), 'parent': d.get('parent_activity'), 'tag': d.get('tag'),
+                'inputs': _clip(d.get('inputs')), 'output': _clip(d.get('output')), 'artifact': d.get('artifact')}

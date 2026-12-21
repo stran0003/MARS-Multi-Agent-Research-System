@@ -24,7 +24,7 @@ class Settings:
         return self.core_root / "bin/mars"
 
     @classmethod
-    def from_env(cls) -> "Settings":
+    def from_env(cls) -> Settings:
         core = Path(os.environ.get("MARS_CORE_ROOT", APP_ROOT.parent / "mars-core")).resolve()
         data = Path(os.environ.get("MARS_APP_DATA", APP_ROOT / "data")).resolve()
         deploy = Path(os.environ.get("MARS_DEPLOY_ROOT", APP_ROOT.parent / "mars-deploy")).resolve()

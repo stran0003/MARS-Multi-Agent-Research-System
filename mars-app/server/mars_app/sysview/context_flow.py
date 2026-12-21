@@ -22,101 +22,101 @@ def configure(core_root, models_file=None):
     MODELS_FILE = models_file
 
 SOURCES = [
-    dict(id='contract', title='研究目标与约束', sub='tasks/*.yaml',
-         what='一次研究的目标、约束、门限和预算。开跑时冻结成 runs/<运行>/contract.yaml，之后只认冻结的这份。',
-         where='以 [contract] 条目必带进 Step 1、生成改动、决策的资料包。角色说明里的"研究约定"标题下写"见上下文条目 contract"，'
-               '"研究目标"一行由目标加门限拼成。编码智能体不带这个条目，只收到其中的门限和约束。'),
-    dict(id='project', title='项目设置', sub='.mars/project.yaml',
-         what='可改文件（repo.editable_files）、可改配置键、指标定义、基线关键文件、背景资料目录、部件表、检查与评测命令。',
-         where='可改文件和配置键进提案（config_scope）、生成改动和编码智能体任务，也决定检查门放行什么；'
-               '指标定义进角色说明的"指标定义"；context_sources 和 context_files 决定背景资料收哪些文件。'),
-    dict(id='prompts', title='项目提示词', sub='domain / implement / decide',
-         what='项目自己写的三段说明：领域说明、写代码说明、决策说明。开跑时读入并冻结进 runs/<运行>/execution.json，改文件只影响之后的新运行。',
-         where='domain 进分析、提案、质询、修订、评审、决策的"领域说明（项目提供）"；implement 只进编码任务末尾的 Project rules（修复轮不带）；'
-               'decide 只进决策。'),
-    dict(id='material', title='背景资料', sub='context/ + 码源 README',
-         what='三部分：项目包 context/ 下的文件；码源目录里所有 README* 和 AGENTS.md（自动收录，不分新旧，备份件也收）；'
+    {'id': 'contract', 'title': '研究目标与约束', 'sub': 'tasks/*.yaml',
+         'what': '一次研究的目标、约束、门限和预算。开跑时冻结成 runs/<运行>/contract.yaml，之后只认冻结的这份。',
+         'where': '以 [contract] 条目必带进 Step 1、生成改动、决策的资料包。角色说明里的"研究约定"标题下写"见上下文条目 contract"，'
+               '"研究目标"一行由目标加门限拼成。编码智能体不带这个条目，只收到其中的门限和约束。'},
+    {'id': 'project', 'title': '项目设置', 'sub': '.mars/project.yaml',
+         'what': '可改文件（repo.editable_files）、可改配置键、指标定义、基线关键文件、背景资料目录、部件表、检查与评测命令。',
+         'where': '可改文件和配置键进提案（config_scope）、生成改动和编码智能体任务，也决定检查门放行什么；'
+               '指标定义进角色说明的"指标定义"；context_sources 和 context_files 决定背景资料收哪些文件。'},
+    {'id': 'prompts', 'title': '项目提示词', 'sub': 'domain / implement / decide',
+         'what': '项目自己写的三段说明：领域说明、写代码说明、决策说明。开跑时读入并冻结进 runs/<运行>/execution.json，改文件只影响之后的新运行。',
+         'where': 'domain 进分析、提案、质询、修订、评审、决策的"领域说明（项目提供）"；implement 只进编码任务末尾的 Project rules（修复轮不带）；'
+               'decide 只进决策。'},
+    {'id': 'material', 'title': '背景资料', 'sub': 'context/ + 码源 README',
+         'what': '三部分：项目包 context/ 下的文件；码源目录里所有 README* 和 AGENTS.md（自动收录，不分新旧，备份件也收）；'
               'project.yaml 的 context_files（基线代码）。切成不超过 1,800 字的块。',
-         where='每块作为 [project_material] 进资料包，按与当前问题的相关度排序。角色说明里另有"知识库检索结果"，只列命中块的编号和标题。'
-               '编码智能体不带。'),
-    dict(id='baseline', title='基线实测', sub='基线上跑检查的结果',
-         what='在基线代码上跑一遍项目检查（resource 等）的结果，加上同一份绑定下已有的基线评测读数'
+         'where': '每块作为 [project_material] 进资料包，按与当前问题的相关度排序。角色说明里另有"知识库检索结果"，只列命中块的编号和标题。'
+               '编码智能体不带。'},
+    {'id': 'baseline', 'title': '基线实测', 'sub': '基线上跑检查的结果',
+         'what': '在基线代码上跑一遍项目检查（resource 等）的结果，加上同一份绑定下已有的基线评测读数'
               '（workspace/bindings/<编号>/evals/baseline-*/d*/mars_result.json）。检查结果缓存在 baseline_checks.json。',
-         where='进角色说明的"基线事实（程序实测）"。"基线代码"标题下写"见上下文中的项目关键文件条目"，基线代码走背景资料。'),
-    dict(id='memlib', title='记忆库', sub='外部记忆库 · 只读导出',
-         what='人和智能体共同维护的长期规则与已有结论，放在项目之外的记忆库里。项目在 .mars/project.yaml 的 memory_library 段指向一份导出目录；'
+         'where': '进角色说明的"基线事实（程序实测）"。"基线代码"标题下写"见上下文中的项目关键文件条目"，基线代码走背景资料。'},
+    {'id': 'memlib', 'title': '记忆库', 'sub': '外部记忆库 · 只读导出',
+         'what': '人和智能体共同维护的长期规则与已有结论，放在项目之外的记忆库里。项目在 .mars/project.yaml 的 memory_library 段指向一份导出目录；'
               '开跑时冻结一份副本到 runs/<运行>/memory_library/snapshot.json，这次运行只认这一份。库里分四层：核心卡、阶段包、按需条目、归档。',
-         where='核心卡必带；阶段包按当前环节取一份，其中的否定清单必带；按需条目按相关度检索，最多取几条。和工作记忆重复的条目会被去重降级。'
-               '运行收尾时把值得入库的候选写到库的"待收"目录，等人复核，不直接改库。'),
-    dict(id='memory', title='实验记忆', sub='前沿 · 父版本卡 · 经验',
-         what='候选前沿与实验记录（runs/mars.db）、记录卡与方向摘要（runs/memory/memory.sqlite）、提炼出的经验（mars.db 的 insights 表）。',
-         where='[frontier] 必带，最多 3 个；生成改动带父版本卡；记忆按环节拼一段文字作为 memory:<阶段> 必带，'
-               '字数上限：分析 2,000、提案 1,000、质询与评审 300、编码 500、决策与提炼 4,000。'),
-    dict(id='artifacts', title='各步产物', sub='前面环节的输出',
-         what='同一次运行里前面环节写下的结果：问题分析、提案、质询、修订、辩论记录、评审排序，Step 2 每条路线的改动记录与读数。'
+         'where': '核心卡必带；阶段包按当前环节取一份，其中的否定清单必带；按需条目按相关度检索，最多取几条。和工作记忆重复的条目会被去重降级。'
+               '运行收尾时把值得入库的候选写到库的"待收"目录，等人复核，不直接改库。'},
+    {'id': 'memory', 'title': '实验记忆', 'sub': '前沿 · 父版本卡 · 经验',
+         'what': '候选前沿与实验记录（runs/mars.db）、记录卡与方向摘要（runs/memory/memory.sqlite）、提炼出的经验（mars.db 的 insights 表）。',
+         'where': '[frontier] 必带，最多 3 个；生成改动带父版本卡；记忆按环节拼一段文字作为 memory:<阶段> 必带，'
+               '字数上限：分析 2,000、提案 1,000、质询与评审 300、编码 500、决策与提炼 4,000。'},
+    {'id': 'artifacts', 'title': '各步产物', 'sub': '前面环节的输出',
+         'what': '同一次运行里前面环节写下的结果：问题分析、提案、质询、修订、辩论记录、评审排序，Step 2 每条路线的改动记录与读数。'
               '存在 runs/<运行>/step1/r<轮>/ 和 runs/<运行>/step2/ 下。',
-         where='分析结果直接嵌进提案的角色说明；提案、质询、修订作为必带条目进下一环节的资料包（角色说明里只放引用）；'
-               'Step 2 的记录进决策的 record 与 readings，跑完后变成记录卡回到记忆。'),
-    dict(id='notes', title='路线留言', sub='工作台里给路线写的话',
-         what='Step 2 里在工作台给某条路线写的留言（工作台叫"留言"），存在 runs/<运行>/step2/<路线>/notes.jsonl；'
+         'where': '分析结果直接嵌进提案的角色说明；提案、质询、修订作为必带条目进下一环节的资料包（角色说明里只放引用）；'
+               'Step 2 的记录进决策的 record 与 readings，跑完后变成记录卡回到记忆。'},
+    {'id': 'notes', 'title': '路线留言', 'sub': '工作台里给路线写的话',
+         'what': 'Step 2 里在工作台给某条路线写的留言（工作台叫"留言"），存在 runs/<运行>/step2/<路线>/notes.jsonl；'
               '另有 runs/<运行>/control.json 的 notes 和 runs/<运行>/notes.jsonl 两处不分路线的。只属于这次运行，新运行不会带上。',
-         where='还没被回应的留言以 [user_note] 必带进资料包，同时原样放进编码任务的 operator_notes。'
-               '决策要逐条回应（采纳与否和理由），回应后记为已读（notes.seen / control.json 的 notes_seen），之后的调用不再带。'),
-    dict(id='userprop', title='用户方案', sub='你直接给的方案',
-         what='三种入口：细化模式的 runs/<运行>/step1/r0/user_proposal.md；工作台里给 Step 2 追加的方案（control.json 的 proposals）；'
+         'where': '还没被回应的留言以 [user_note] 必带进资料包，同时原样放进编码任务的 operator_notes。'
+               '决策要逐条回应（采纳与否和理由），回应后记为已读（notes.seen / control.json 的 notes_seen），之后的调用不再带。'},
+    {'id': 'userprop', 'title': '用户方案', 'sub': '你直接给的方案',
+         'what': '三种入口：细化模式的 runs/<运行>/step1/r0/user_proposal.md；工作台里给 Step 2 追加的方案（control.json 的 proposals）；'
               '只实现模式的 runs/<运行>/implement/spec.md。',
-         where='细化模式进 refine 模板的"用户方案"；追加方案先经一次结构化调用变成路线；spec.md 直接作为编码任务。'),
-    dict(id='skills', title='技能', sub='.mars/skills/*/SKILL.md',
-         what='项目里登记的技能说明，启用与否记在 .mars/skills.json。研究约定里点名的技能必带全文，其余按描述与问题的相关度最多带 2 个。',
-         where='以 [skill] 条目进资料包。这两个项目包目前都没有技能目录。'),
-    dict(id='literature', title='外部文献', sub='调研后核验过的证据卡',
-         what='外部调研的产物，存三处：① runs/<运行>/step1/r<轮>/ 下的检索结果 sources.json、筛选结果、抓下的原文 sources/*.md、核验过的证据卡 cards.json；'
+         'where': '细化模式进 refine 模板的"用户方案"；追加方案先经一次结构化调用变成路线；spec.md 直接作为编码任务。'},
+    {'id': 'skills', 'title': '技能', 'sub': '.mars/skills/*/SKILL.md',
+         'what': '项目里登记的技能说明，启用与否记在 .mars/skills.json。研究约定里点名的技能必带全文，其余按描述与问题的相关度最多带 2 个。',
+         'where': '以 [skill] 条目进资料包。这两个项目包目前都没有技能目录。'},
+    {'id': 'literature', 'title': '外部文献', 'sub': '调研后核验过的证据卡',
+         'what': '外部调研的产物，存三处：① runs/<运行>/step1/r<轮>/ 下的检索结果 sources.json、筛选结果、抓下的原文 sources/*.md、核验过的证据卡 cards.json；'
               '② workspace/bindings/<编号>/cache/literature/*.txt，是论文全文缓存，PDF 下载后用 PyMuPDF 转成文字存档，网页用正文抽取，取不到全文时只存标题和摘要；不保存 PDF 本身。'
               '③ 没有单独可检索的"论文库"：全文缓存只按网址复用，不参与检索；证据卡只在本次运行内使用。项目自己的论文要放进 context/（可放 PDF、Word、PPT），作为背景资料检索。',
-         where='是否做外部调研由项目设置和研究约定里的开关决定，不是智能体临时判断；打开时，研究负责人在分析里写出调研问题和检索词，系统据此检索。'
-               '核验过的证据卡以 [literature] 进同一次运行之后的每次调用（提案、质询、修订、评审、决策）。定点资源项目关掉了外部调研。'),
-    dict(id='inline', title='代码里写死的提示词', sub='没有模板文件的说明',
-         what='一部分说明不在任何 .md 文件里，直接写在内核代码中：生成下一步改动、经验提炼、用户方案结构化、各种格式修复与重试、'
+         'where': '是否做外部调研由项目设置和研究约定里的开关决定，不是智能体临时判断；打开时，研究负责人在分析里写出调研问题和检索词，系统据此检索。'
+               '核验过的证据卡以 [literature] 进同一次运行之后的每次调用（提案、质询、修订、评审、决策）。定点资源项目关掉了外部调研。'},
+    {'id': 'inline', 'title': '代码里写死的提示词', 'sub': '没有模板文件的说明',
+         'what': '一部分说明不在任何 .md 文件里，直接写在内核代码中：生成下一步改动、经验提炼、用户方案结构化、各种格式修复与重试、'
               '诊断工具清单说明、关闭外部调研时追加的一句、编码任务末尾追加的几行等。改它们要改内核代码。',
-         where='和模板一样成为角色说明的一部分，或作为追加的一条消息。下面"代码位置"逐条列出，点开看原文。'),
-    dict(id='schema', title='产物格式定义', sub='mars/schemas.py',
-         what='每个环节要求产物的 JSON 结构（Pydantic 模型）。字段说明（description）会原样出现在提示词里，本身也是一种指令，'
+         'where': '和模板一样成为角色说明的一部分，或作为追加的一条消息。下面"代码位置"逐条列出，点开看原文。'},
+    {'id': 'schema', 'title': '产物格式定义', 'sub': 'mars/schemas.py',
+         'what': '每个环节要求产物的 JSON 结构（Pydantic 模型）。字段说明（description）会原样出现在提示词里，本身也是一种指令，'
               '例如提案的 implementation_spec 写的是"concrete spec for the editable files"。',
-         where='每次结构化调用的最后一条消息："只输出一个 JSON 对象……JSON 必须符合下面的 JSON Schema"，后面接整份 Schema。'),
-    dict(id='ctool', title='编码工具提示词', sub='编码工具自带，MARS 不写',
-         what='外部编码工具（ZCode）自带的一段系统提示词，规定它怎么读写文件、跑命令、汇报。不在 MARS 仓库里，项目和内核都改不了。',
-         where='只出现在编码 Agent 的请求里，是其中的 system 消息；MARS 的网关原样转发，只在它前面插入一条记忆。其他环节没有 system 消息。'),
-    dict(id='kernel', title='内核角色模板', sub='mars-core/prompts/*.md',
-         what='MARS 内核给每个角色写的说明，所有项目共用。少数环节（生成改动、经验提炼、用户方案结构化）没有模板，说明直接写在代码里。',
-         where='把 {{占位符}} 原样替换后，成为每次调用的第二段（角色说明）。项目提示词、指标、基线实测、检索结果都嵌在里面。'),
+         'where': '每次结构化调用的最后一条消息："只输出一个 JSON 对象……JSON 必须符合下面的 JSON Schema"，后面接整份 Schema。'},
+    {'id': 'ctool', 'title': '编码工具提示词', 'sub': '编码工具自带，MARS 不写',
+         'what': '外部编码工具（ZCode）自带的一段系统提示词，规定它怎么读写文件、跑命令、汇报。不在 MARS 仓库里，项目和内核都改不了。',
+         'where': '只出现在编码 Agent 的请求里，是其中的 system 消息；MARS 的网关原样转发，只在它前面插入一条记忆。其他环节没有 system 消息。'},
+    {'id': 'kernel', 'title': '内核角色模板', 'sub': 'mars-core/prompts/*.md',
+         'what': 'MARS 内核给每个角色写的说明，所有项目共用。少数环节（生成改动、经验提炼、用户方案结构化）没有模板，说明直接写在代码里。',
+         'where': '把 {{占位符}} 原样替换后，成为每次调用的第二段（角色说明）。项目提示词、指标、基线实测、检索结果都嵌在里面。'},
 ]
 
 STEP1 = [
-    dict(id='analyze', title='问题分析', sub='研究负责人', tags=['step1.analyze'], tpl=['analyze.md']),
-    dict(id='research', title='外部调研', sub='筛选 · 读文献做卡', tags=['step1.screen', 'step1.card'], tpl=['screen.md', 'card.md']),
-    dict(id='refine', title='方案细化', sub='用户给方案时代替提案', tags=['step1.refine'], tpl=['refine.md']),
-    dict(id='propose', title='独立提案', sub='多个提案人', tags=['step1.propose'], tpl=['propose.md']),
-    dict(id='critique', title='质询', sub='审稿人 + 同行', tags=['step1.critique'], tpl=['critique.md']),
-    dict(id='revise', title='修订', sub='含格式修复', tags=['step1.revise'], tpl=['revise.md']),
-    dict(id='judge', title='评判', sub='强模型 + 快模型', tags=['step1.judge'], tpl=['judge.md']),
-    dict(id='pretest', title='小测', sub='审批前逐个方案实现并预筛', tags=['step1.pretest'], tpl=[]),
+    {'id': 'analyze', 'title': '问题分析', 'sub': '研究负责人', 'tags': ['step1.analyze'], 'tpl': ['analyze.md']},
+    {'id': 'research', 'title': '外部调研', 'sub': '筛选 · 读文献做卡', 'tags': ['step1.screen', 'step1.card'], 'tpl': ['screen.md', 'card.md']},
+    {'id': 'refine', 'title': '方案细化', 'sub': '用户给方案时代替提案', 'tags': ['step1.refine'], 'tpl': ['refine.md']},
+    {'id': 'propose', 'title': '独立提案', 'sub': '多个提案人', 'tags': ['step1.propose'], 'tpl': ['propose.md']},
+    {'id': 'critique', 'title': '质询', 'sub': '审稿人 + 同行', 'tags': ['step1.critique'], 'tpl': ['critique.md']},
+    {'id': 'revise', 'title': '修订', 'sub': '含格式修复', 'tags': ['step1.revise'], 'tpl': ['revise.md']},
+    {'id': 'judge', 'title': '评判', 'sub': '强模型 + 快模型', 'tags': ['step1.judge'], 'tpl': ['judge.md']},
+    {'id': 'pretest', 'title': '小测', 'sub': '审批前逐个方案实现并预筛', 'tags': ['step1.pretest'], 'tpl': []},
 ]
 STEP2 = [
-    dict(id='coder', title='编码智能体', sub='改文件、跑检查', tags=['coder.'], tpl=['implement.md', 'repair.md']),
-    dict(id='checks', title='检查门', sub='scope · resource', tags=['step2.checks'], tpl=[]),
-    dict(id='pretrain', title='预训练检查', sub='描述 · 一致性', tags=['step2.pretrain'], tpl=[]),
-    dict(id='evaluate', title='评测', sub='按研究约定执行评测', tags=[], tpl=[]),
-    dict(id='decide', title='决策', sub='继续 · 换路 · 停止', tags=['step2.decide'], tpl=['decide.md']),
-    dict(id='change', title='生成下一步改动', sub='决策没给出时', tags=['step2.change'], tpl=[]),
-    dict(id='distill', title='记忆整理', sub='每 5 轮与运行结束', tags=['insights.distill'], tpl=[]),
+    {'id': 'coder', 'title': '编码智能体', 'sub': '改文件、跑检查', 'tags': ['coder.'], 'tpl': ['implement.md', 'repair.md']},
+    {'id': 'checks', 'title': '检查门', 'sub': 'scope · resource', 'tags': ['step2.checks'], 'tpl': []},
+    {'id': 'pretrain', 'title': '预训练检查', 'sub': '描述 · 一致性', 'tags': ['step2.pretrain'], 'tpl': []},
+    {'id': 'evaluate', 'title': '评测', 'sub': '按研究约定执行评测', 'tags': [], 'tpl': []},
+    {'id': 'decide', 'title': '决策', 'sub': '继续 · 换路 · 停止', 'tags': ['step2.decide'], 'tpl': ['decide.md']},
+    {'id': 'change', 'title': '生成下一步改动', 'sub': '决策没给出时', 'tags': ['step2.change'], 'tpl': []},
+    {'id': 'distill', 'title': '记忆整理', 'sub': '每 5 轮与运行结束', 'tags': ['insights.distill'], 'tpl': []},
 ]
 
 WHAT = {
     'refine': ('细化模式下不做独立提案，把你写的方案整理成标准方案，再按细化流程交给审批。',
                '角色说明与分析相同的部分之外，多了"用户方案"全文。'),
     'analyze': ('读问题、基线和历史，写出基线理解、瓶颈、调研问题和方向。',
-                '角色说明依次是：研究约定（指向条目）、研究目标、领域说明、指标定义、基线代码（指向条目）、项目背景、基线事实、'
-                '知识库检索结果（18 条编号）、上一轮进化反馈、要求。'),
+                ('角色说明依次是：研究约定（指向条目）、研究目标、领域说明、指标定义、基线代码（指向条目）、项目背景、基线事实、'
+                '知识库检索结果（18 条编号）、上一轮进化反馈、要求。')),
     'research': ('按分析给出的检索词查文献，先筛选，再读原文做证据卡并核验引用。不开外部调研时整段跳过。',
                  '筛选只看到标题列表，摘要作为资料包条目；做卡时原文作为资料包条目。核验过的卡之后作为 [literature] 进每次调用。'),
     'propose': ('几个提案人各自独立提方案，互相看不到。',
@@ -128,39 +128,39 @@ WHAT = {
     'judge': ('先预测：对每个修订后的方案单独调一次模型，预测它相对基线的指标变化（10/50/90% 分位），预测写进记忆，事后和实测对照。再评判：强、快两个模型独立给每个方案打分，排序后交接；人工审批模式下停下来等你选，AI 接管模式下直接按排序交接。',
               '每个方案连同辩论记录打成一个必带条目；不带基线代码。'),
     'coder': ('编码工具在隔离的代码副本里改文件、跑检查。',
-              '编码工具自带一段系统提示词（项目改不了）。MARS 给它的任务由 implement 模板渲染：本轮任务（含路线留言）、'
+              ('编码工具自带一段系统提示词（项目改不了）。MARS 给它的任务由 implement 模板渲染：本轮任务（含路线留言）、'
               '可改文件、可改配置键、门限、约束、检查命令，最后接项目写代码说明。它不带研究约定和背景资料，'
-              '每次请求前只插入记忆索引和编码阶段记忆（500 字）。越界改动会被自动还原；失败时用 repair 模板开新会话重试，修复轮不再带写代码说明。'),
+              '每次请求前只插入记忆索引和编码阶段记忆（500 字）。越界改动会被自动还原；失败时用 repair 模板开新会话重试，修复轮不再带写代码说明。')),
     'checks': ('不调用模型。scope 检查改动有没有越界，resource 算资源并和门限比。',
                '编码时的结果进修复说明；候选的结果进决策的读数；基线上的结果进 Step 1 的"基线事实"。'),
     'evaluate': ('不调用模型。跑训练评测，取回各采集的读数。',
                  '读数进决策的 readings，也写进候选记录卡，之后以记忆和父版本卡的形式回到上下文。'),
     'decide': ('看实测读数，决定继续改、换路线还是停，并写出下一项改动。',
-               '角色说明含当前方案全文、门限与约束、本轮记录与读数、可用诊断、剩余轮数、领域说明和项目决策说明；'
-               '每条路线留言都要回应。'),
+               ('角色说明含当前方案全文、门限与约束、本轮记录与读数、可用诊断、剩余轮数、领域说明和项目决策说明；'
+               '每条路线留言都要回应。')),
     'change': ('决策没有给出下一项改动时，由这一步单独生成。',
                '说明是代码里写死的一句话，加上可改文件、可改配置键、当前方案引用和父版本读数；资料包里有父版本卡和路线留言。'),
     'distill': ('不调用模型。每 5 轮、路线停用、运行结束时由程序整理记忆（记录卡、方向摘要、索引），原来的模型提炼已并入记忆模块。',
                 '整理结果以记忆文字和父版本卡的形式进之后的调用。'),
     'pretest': ('审批前对每个方案做一次小测：用编码智能体实现、跑检查和预筛评测，结果写进 step1/r<轮>/pretest.json。项目未开小测时跳过。',
                 '小测结果进审批页的候选表；小测失败的方案会被标出。'),
-    'pretrain': ('训练前的两项快模型检查。描述检查：本轮改动与这条路线以前的改动用词相似度超过 0.55 时，问快模型两者是否实质不同。'
-                 '一致性检查：检查结果与声明的实测值先由程序比对，过了再问快模型代码改动是否实现了说明里的规格。快模型不可用时按程序规则判定。',
+    'pretrain': (('训练前的两项快模型检查。描述检查：本轮改动与这条路线以前的改动用词相似度超过 0.55 时，问快模型两者是否实质不同。'
+                 '一致性检查：检查结果与声明的实测值先由程序比对，过了再问快模型代码改动是否实现了说明里的规格。快模型不可用时按程序规则判定。'),
                  '一致性不过时，带着原因让编码智能体修复（标签 step2.pretrain.repair）；描述检查不过时退回重提改动。'),
 }
 for _n in STEP1 + STEP2:
     _n['what'], _n['where'] = WHAT.get(_n['id'], ('', ''))
 
-PACKER = dict(id='packer', title='上下文打包', sub='必带 → 按相关度 → 全文/卡片/索引',
-              what='每次调用前把来源整理成条目：先放必带的（研究约定、前沿、父版本卡、路线留言、本步点名的条目、记忆文字），'
+PACKER = {'id': 'packer', 'title': '上下文打包', 'sub': '必带 → 按相关度 → 全文/卡片/索引',
+              'what': '每次调用前把来源整理成条目：先放必带的（研究约定、前沿、父版本卡、路线留言、本步点名的条目、记忆文字），'
                    '其余按与当前问题的相关度排序依次放入；预算不够时从全文降为卡片、再降为一行索引，仍放不下就丢弃。'
                    '放了什么、丢了什么写进 runs/<运行>/context/<编号>.json。',
-              where='预算 = 模型上下文长度 × 0.6（弱模型 × 0.4）。每次调用的预算和条目选择见该次上下文清单。'
-                    '最终每次调用 = ① 资料包（第一条消息）+ ② 角色说明 + ③ 产物格式（JSON Schema），全部是 user 消息，MARS 不写 system 消息。')
+              'where': '预算 = 模型上下文长度 × 0.6（弱模型 × 0.4）。每次调用的预算和条目选择见该次上下文清单。'
+                    '最终每次调用 = ① 资料包（第一条消息）+ ② 角色说明 + ③ 产物格式（JSON Schema），全部是 user 消息，MARS 不写 system 消息。'}
 
-APPROVAL = dict(id='approval', title='路线审批', sub='选路线进 Step 2',
-                what='按当前运行的把关配置选择路线或退回提案。',
-                where='把关记录保存决定、意见与选中路线。退回意见随返工任务提供给对应环节。')
+APPROVAL = {'id': 'approval', 'title': '路线审批', 'sub': '选路线进 Step 2',
+                'what': '按当前运行的把关配置选择路线或退回提案。',
+                'where': '把关记录保存决定、意见与选中路线。退回意见随返工任务提供给对应环节。'}
 
 # 节点 -> [(说明, 文件, 函数全名, 锚点文字)]：行号在请求时按当前源码算，内核改动后不会漂移
 HOW = {
@@ -280,7 +280,7 @@ TOPIC = re.compile(r'代码|配置|键|文件|结构|架构|组件|部件|compon
 
 def flags(text):
     """限制改动范围的语句：既有限制词，又说的是文件、键、结构这类改动范围（与编辑器同一标准）。"""
-    return [dict(line=i, text=l.strip()[:200]) for i, l in enumerate(text.split('\n'), 1)
+    return [{'line': i, 'text': l.strip()[:200]} for i, l in enumerate(text.split('\n'), 1)
             if RESTRICT.search(l) and TOPIC.search(l)]
 
 
@@ -291,9 +291,17 @@ def _read(p):
         return None
 
 
+def read_json(path):
+    with open(path, encoding='utf-8') as stream:
+        return json.load(stream)
+
+
 def _calls(run):
     f = run / 'llm_calls.jsonl'
-    return [json.loads(l) for l in open(f, encoding='utf-8')] if f.exists() else []
+    if not f.exists():
+        return []
+    with f.open(encoding='utf-8') as stream:
+        return [json.loads(line) for line in stream]
 
 
 def _material(project, run):
@@ -301,7 +309,7 @@ def _material(project, run):
     ex = run / 'execution.json'
     if ex.exists():
         try:
-            return [d['source'] for d in json.load(open(ex, encoding='utf-8'))['binding'].get('documents', [])]
+            return [d['source'] for d in read_json(ex)['binding'].get('documents', [])]
         except (ValueError, KeyError):
             pass
     return []
@@ -309,7 +317,7 @@ def _material(project, run):
 
 def _listing(project):
     """用内核自己的收录逻辑列出下一次运行会收进背景资料的文件。"""
-    return None      # the workbench reaches the kernel only through mars.api
+    return      # the workbench reaches the kernel only through mars.api
 
 
 def files_of(node_id, project, run, writable):
@@ -323,8 +331,8 @@ def files_of(node_id, project, run, writable):
     def add(p, note=''):
         p = Path(p)
         body = _read(p) if p.suffix in ('.md', '.yaml', '.yml') else None
-        out.append(dict(path=str(p), note=note, exists=p.exists(), editable=str(p) in writable,
-                        flags=len(flags(body)) if body else 0))
+        out.append({'path': str(p), 'note': note, 'exists': p.exists(), 'editable': str(p) in writable,
+                        'flags': len(flags(body)) if body else 0})
     if node_id == 'contract':
         for t in sorted((project / 'tasks').glob('*.yaml')):
             add(t, '任务文件')
@@ -338,7 +346,7 @@ def files_of(node_id, project, run, writable):
     elif node_id == 'material':
         listed = _listing(project)
         if listed is None:          # 内核取不到时退回运行冻结的那份
-            listed = [dict(path=p, automatic='/context/' not in p, enabled=True) for p in _material(project, run)]
+            listed = [{'path': p, 'automatic': '/context/' not in p, 'enabled': True} for p in _material(project, run)]
         for m in listed:
             p = m['path'] if m['path'].startswith('/') else str(project / m['path'])
             note = '码源里自动收录' if m['automatic'] else '项目包背景资料'
@@ -419,7 +427,7 @@ def flow(project, run, writable):
     for c in _calls(run):
         if not c.get('tag') or not ('prompt' in c or 'ok' in c):
             continue
-        s = stats.setdefault(c['tag'], dict(n=0, logged=0, tokens=0, model=c.get('model')))
+        s = stats.setdefault(c['tag'], {'n': 0, 'logged': 0, 'tokens': 0, 'model': c.get('model')})
         s['n'] += 1
         s['logged'] += 1 if c.get('prompt') else 0
         s['tokens'] = max(s['tokens'], c.get('input_tokens') or 0)
@@ -433,74 +441,75 @@ def flow(project, run, writable):
             nodes.append(dict(it, group=group, cat=cat.get(it['id'], ''), how=resolved(HOW.get(it['id'], [])),
                               files=files_of(it['id'], project, run, writable), tags=present,
                               calls=sum(stats[t]['n'] for t in present)))
-    return dict(run=run.name, core=str(CORE) + '/', nodes=nodes, stats=stats, extra={k: resolved(v) for k, v in EXTRA.items()})
+    return {'run': run.name, 'core': str(CORE) + '/', 'nodes': nodes, 'stats': stats, 'extra': {k: resolved(v) for k, v in EXTRA.items()}}
 
 
 def discussion_of(run):
     """这次运行开跑前的研究前讨论：按冻结约定里的 discussion_id 找 runs/discussions/<id>。"""
     try:
         ident = (yaml.safe_load((run / 'contract.yaml').read_text(encoding='utf-8')) or {}).get('discussion_id')
-    except Exception:
+    except (OSError, ValueError, TypeError, AttributeError, yaml.YAMLError):
         ident = None
     if not ident or '/' in str(ident) or '..' in str(ident):
-        return dict(run=run.name, id=None)
+        return {'run': run.name, 'id': None}
     folder = run.parent / 'discussions' / str(ident)
     if not (folder / 'state.json').is_file():
-        return dict(run=run.name, id=ident, missing=True)
-    state = json.load(open(folder / 'state.json', encoding='utf-8'))
+        return {'run': run.name, 'id': ident, 'missing': True}
+    state = read_json(folder / 'state.json')
     turns = []
     if (folder / 'turns.jsonl').is_file():
-        for line in open(folder / 'turns.jsonl', encoding='utf-8'):
-            try:
-                turns.append(json.loads(line))
-            except ValueError:
-                pass
-    return dict(run=run.name, id=ident, folder=str(folder), status=state.get('status'), created=state.get('created'),
-                minutes=state.get('minutes'), turns=turns[-60:], total=len(turns))
+        with (folder / 'turns.jsonl').open(encoding='utf-8') as stream:
+            for line in stream:
+                try:
+                    turns.append(json.loads(line))
+                except ValueError:
+                    pass
+    return {'run': run.name, 'id': ident, 'folder': str(folder), 'status': state.get('status'), 'created': state.get('created'),
+                'minutes': state.get('minutes'), 'turns': turns[-60:], 'total': len(turns)}
 
 
 def memory_library_of(run):
     """这次运行冻结的记忆库版本和实际送进模型的条目（读 runs/<运行>/memory_library/snapshot.json 与 context/*.json）。"""
     snap_path = run / 'memory_library' / 'snapshot.json'
     try:
-        snap = json.load(open(snap_path, encoding='utf-8'))
+        snap = read_json(snap_path)
     except (OSError, ValueError):
         snap = None
         # 主控对话没有整次运行的冻结记录，每次调用的上下文文件里各带一份：取最近一次的。
         for f in sorted((run / 'context').glob('*.json'), key=lambda p: p.stat().st_mtime, reverse=True):
             try:
-                snap = json.load(open(f, encoding='utf-8')).get('memory_library')
+                snap = read_json(f).get('memory_library')
             except (OSError, ValueError):
                 continue
             if isinstance(snap, dict):
                 snap_path = f
                 break
         if not isinstance(snap, dict):
-            return dict(run=run.name, configured=False, snapshot=None)
+            return {'run': run.name, 'configured': False, 'snapshot': None}
     man = snap.get('manifest') if isinstance(snap.get('manifest'), dict) else snap
     used = {}
     for f in (run / 'context').glob('*.json'):
         try:
-            doc = json.load(open(f, encoding='utf-8'))
+            doc = read_json(f)
         except (OSError, ValueError):
             continue
         for e in doc.get('entries', []):
             if not str(e.get('kind', '')).startswith('memory_library') or e.get('precision') == 'dropped':
                 continue
             key = e.get('entry_id') or e.get('id')
-            row = used.setdefault(key, dict(id=key, title=e.get('title') or '', status=e.get('status'), confidence=e.get('confidence'),
-                                            tier=e.get('tier'), kind=e.get('kind'), path=e.get('path') or '', calls=0, precisions={}))
+            row = used.setdefault(key, {'id': key, 'title': e.get('title') or '', 'status': e.get('status'), 'confidence': e.get('confidence'),
+                                            'tier': e.get('tier'), 'kind': e.get('kind'), 'path': e.get('path') or '', 'calls': 0, 'precisions': {}})
             row['calls'] += 1
             row['precisions'][e.get('precision') or ''] = row['precisions'].get(e.get('precision') or '', 0) + 1
     wb = None
     try:
-        wb = json.load(open(run / 'memory_library' / 'writeback.json', encoding='utf-8'))
+        wb = read_json(run / 'memory_library' / 'writeback.json')
     except (OSError, ValueError):
         pass
-    return dict(run=run.name, configured=bool(snap.get('configured')), snapshot=str(snap_path), counts=man.get('counts'), task=man.get('task'),
-                total_hash=man.get('total_hash'), exported_at=man.get('exported_at'), errors=snap.get('errors') or [],
-                used=sorted(used.values(), key=lambda r: -r['calls']),
-                writeback=len((wb or {}).get('candidates', [])) if wb else None)
+    return {'run': run.name, 'configured': bool(snap.get('configured')), 'snapshot': str(snap_path), 'counts': man.get('counts'), 'task': man.get('task'),
+                'total_hash': man.get('total_hash'), 'exported_at': man.get('exported_at'), 'errors': snap.get('errors') or [],
+                'used': sorted(used.values(), key=lambda r: -r['calls']),
+                'writeback': len((wb or {}).get('candidates', [])) if wb else None}
 
 
 PRODUCT_FILES = {
@@ -520,21 +529,21 @@ def product_files(run, pid):
     for pattern in PRODUCT_FILES.get(pid, []):
         for f in sorted(run.glob(pattern)):
             if f.is_file():
-                files.append(dict(path=str(f), size=f.stat().st_size, saved=f.stat().st_mtime))
-    return dict(files=files, known=pid in PRODUCT_FILES)
+                files.append({'path': str(f), 'size': f.stat().st_size, 'saved': f.stat().st_mtime})
+    return {'files': files, 'known': pid in PRODUCT_FILES}
 
 
 def research_questions_of(run):
     """分析产出的调研问题，以及外部调研对每个问题实际做了什么（只读运行记录）。"""
     rounds = sorted((run / 'step1').glob('r*/analysis.json'))
     if not rounds:
-        return dict(found=False, questions=[])
+        return {'found': False, 'questions': []}
     d = rounds[-1].parent
 
     def load(name, default):
         try:
             return json.loads((d / name).read_text(encoding='utf-8'))
-        except Exception:
+        except (OSError, ValueError, RecursionError):
             return default
 
     analysis, cards = load('analysis.json', {}), load('cards.json', [])
@@ -543,18 +552,18 @@ def research_questions_of(run):
     by_q = {}
     for c in cards if isinstance(cards, list) else []:
         for qid in c.get('question_ids') or [c.get('question_id')]:
-            by_q.setdefault(qid, []).append(dict(id=c.get('id'), title=c.get('title'), url=c.get('url'),
-                                                 reused=bool(c.get('reused')), verified=c.get('verified')))
+            by_q.setdefault(qid, []).append({'id': c.get('id'), 'title': c.get('title'), 'url': c.get('url'),
+                                                 'reused': bool(c.get('reused')), 'verified': c.get('verified')})
     qs = []
     for q in analysis.get('research_questions') or []:
-        qs.append(dict(id=q.get('id'), question=q.get('question'), why=q.get('why'),
-                       paper_queries=q.get('paper_queries') or [], web_queries=q.get('web_queries') or [],
-                       cards=by_q.get(q.get('id'), [])))
+        qs.append({'id': q.get('id'), 'question': q.get('question'), 'why': q.get('why'),
+                       'paper_queries': q.get('paper_queries') or [], 'web_queries': q.get('web_queries') or [],
+                       'cards': by_q.get(q.get('id'), [])})
     first = log[0] if isinstance(log, list) and log and isinstance(log[0], dict) else {}
-    return dict(found=True, round=d.name, file=str(d / 'analysis.json'), questions=qs, cards=len(cards) if isinstance(cards, list) else 0,
-                reused=first.get('reused'), external_queries=first.get('external_queries'),
-                searched=len(search) if isinstance(search, list) else 0, local_only=bool(status.get('local_only')),
-                reason=status.get('reason') or '')
+    return {'found': True, 'round': d.name, 'file': str(d / 'analysis.json'), 'questions': qs, 'cards': len(cards) if isinstance(cards, list) else 0,
+                'reused': first.get('reused'), 'external_queries': first.get('external_queries'),
+                'searched': len(search) if isinstance(search, list) else 0, 'local_only': bool(status.get('local_only')),
+                'reason': status.get('reason') or ''}
 
 
 def used_files(run, source):
@@ -565,12 +574,12 @@ def used_files(run, source):
         for _, c in mars_trace._calls(run):
             tpl = mars_trace.node_of(c.get('tag'))[1] if c.get('prompt') else None
             if tpl:
-                row = files.setdefault(str(KERNEL_PROMPTS / tpl), dict(entries=0, calls=0))
+                row = files.setdefault(str(KERNEL_PROMPTS / tpl), {'entries': 0, 'calls': 0})
                 row['calls'] += 1
     else:
         for f in (run / 'context').glob('*.json'):
             try:
-                man = json.load(open(f, encoding='utf-8'))
+                man = read_json(f)
             except (OSError, ValueError):
                 continue
             seen = set()
@@ -579,7 +588,7 @@ def used_files(run, source):
                 if e.get('id') == 'current_call' or not path or mars_trace.source_of(e) != source:
                     continue
                 full = path if path.startswith(('/', 'http://', 'https://')) else str(project / path)
-                row = files.setdefault(full, dict(entries=0, calls=0))
+                row = files.setdefault(full, {'entries': 0, 'calls': 0})
                 row['entries'] += 1
                 if full not in seen:
                     seen.add(full)
@@ -589,7 +598,7 @@ def used_files(run, source):
             return None
         return Path(p).exists()
     rows = [dict(path=p, exists=state(p), **v) for p, v in files.items()]
-    return dict(run=run.name, source=source, files=sorted(rows, key=lambda r: (-r['calls'], r['path'])))
+    return {'run': run.name, 'source': source, 'files': sorted(rows, key=lambda r: (-r['calls'], r['path']))}
 
 
 def call_detail(run, tag):
@@ -613,13 +622,13 @@ def call_detail(run, tag):
         body = _read(frozen) or ''
         try:
             ident = (yaml.safe_load(body) or {}).get('id')
-        except Exception:
+        except (ValueError, TypeError, AttributeError, yaml.YAMLError):
             ident = None
         task, others = None, []
         for t in sorted((run.parent.parent / 'tasks').glob('*.yaml')):
             try:
                 same = ident and (yaml.safe_load(t.read_text(encoding='utf-8')) or {}).get('id') == ident
-            except Exception:
+            except (OSError, ValueError, TypeError, AttributeError, yaml.YAMLError):
                 same = False
             if same and task is None:
                 task = str(t)
@@ -632,10 +641,10 @@ def call_detail(run, tag):
                 added = [k for k in got if k not in mine]
                 changed = [k for k in mine if k in got and mine[k] != got[k]]
                 saved = Path(task).stat().st_mtime
-            except Exception:
-                pass
-        return dict(run=name, frozen=str(frozen), content=body, task=task, others=others, added=added, changed=changed,
-                    task_saved=saved, frozen_at=frozen.stat().st_mtime if frozen.exists() else None)
+            except (OSError, ValueError, TypeError, yaml.YAMLError):
+                saved = None
+        return {'run': name, 'frozen': str(frozen), 'content': body, 'task': task, 'others': others, 'added': added, 'changed': changed,
+                    'task_saved': saved, 'frozen_at': frozen.stat().st_mtime if frozen.exists() else None}
     if tag.startswith('act:'):     # 程序动作：act:<运行名>:<activity id 或 pretest:方案>（借这个路由，8799 不用重启）
         from mars_app.sysview import trace as mars_trace
         _, name, act = tag.split(':', 2)
@@ -651,16 +660,16 @@ def call_detail(run, tag):
         t = m.get('content') or ''
         if isinstance(t, list):
             t = '\n'.join(x.get('text', '') for x in t if isinstance(x, dict))
-        msgs.append(dict(role=m['role'], text=t))
+        msgs.append({'role': m['role'], 'text': t})
     entries = []
     if c.get('context_manifest') and (project / c['context_manifest']).exists():
-        man = json.load(open(project / c['context_manifest'], encoding='utf-8'))
-        entries = [dict(kind=e['kind'], id=e['id'], precision=e.get('precision'), source=e.get('source', ''), tokens=e.get('tokens'))
+        man = read_json(project / c['context_manifest'])
+        entries = [{'kind': e['kind'], 'id': e['id'], 'precision': e.get('precision'), 'source': e.get('source', ''), 'tokens': e.get('tokens')}
                    for e in man['entries']]
-        entries += [dict(kind=e.get('kind'), id=e.get('id'), precision='丢弃', source=e.get('source', ''), tokens=e.get('tokens'))
+        entries += [{'kind': e.get('kind'), 'id': e.get('id'), 'precision': '丢弃', 'source': e.get('source', ''), 'tokens': e.get('tokens')}
                     for e in man.get('dropped', [])]
-    return dict(tag=tag, model=c.get('model'), input_tokens=c.get('input_tokens'), messages=msgs, entries=entries,
-                manifest=c.get('context_manifest'))
+    return {'tag': tag, 'model': c.get('model'), 'input_tokens': c.get('input_tokens'), 'messages': msgs, 'entries': entries,
+                'manifest': c.get('context_manifest')}
 
 
 def db_text(path, limit=40):

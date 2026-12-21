@@ -1,11 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { act, create } from 'react-test-renderer';
 import { harness, nodes } from './renderHarness.mjs';
+
+test('retired V1 pages stay out of the workbench', () => {
+  for (const file of ['App.tsx', 'pages/RunView.tsx', 'pages/Hpo.tsx', 'pages/Verify.tsx', 'components/EvolutionStory.tsx']) {
+    assert.equal(existsSync(join('src', file)), false, file);
+  }
+});
 
 const t = (zh) => zh;
 const ids = ['system','literature','proposals','evolution','trace','memory'];

@@ -1,4 +1,4 @@
-"""Research approval and intervention routes use the scoped kernel facade."""
+"""Research run detail and intervention routes use the scoped kernel facade."""
 from __future__ import annotations
 
 import json
@@ -37,25 +37,18 @@ def research_api(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "_runs_root", lambda: root / "runs")
     monkeypatch.setattr(main, "_connected", lambda: True)
     monkeypatch.setattr(main, "_project_root", lambda: str(root))
-    monkeypatch.setattr(main.project_store, "get", lambda pid, *, include_activity=True: {"connected": True, "demo": False, "path": str(root), "builtin": False})
+    project = {"connected": True, "demo": False, "path": str(root), "builtin": False, "reports_dir": str(root / "reports")}
+    monkeypatch.setattr(main.project_store, "get", lambda pid, *, include_activity=True: project)
     return root, TestClient(main.app, base_url="http://127.0.0.1")
 
 
 @pytest.mark.parametrize("kind", ["contract", "verify", "conclusion"])
-def test_each_approval_node_is_visible_and_accepted_through_api(research_api, monkeypatch, kind):
+def test_each_approval_node_is_visible_in_run_detail_and_saved_status(research_api, kind):
     root, client = research_api
     pending = {"id": kind, "kind": kind, "created": 0, "payload": {"candidate": "toy"}}
     (root / "runs/research/pending.json").write_text(json.dumps(pending))
-    response = client.get("/api/runs/research/approval")
-    assert response.status_code == 200 and response.json()["node"] == pending
-    answers = []
-    monkeypatch.setattr(api, "_resume_run", lambda run_id, approve=None, **kw: answers.append((run_id, approve, kw)))
-    response = client.post("/api/runs/research/approval", json={"approve": True, "approval_id": kind})
-    answer = answers[0][1]
-    # The contract keeps the plain answer; verify and conclusion are gates and carry a decision with its receipt.
-    assert response.status_code == 202 and (answer == {"approve": True} or answer["decision"] == "pass")
-    assert answers[0][2]["project_root"] == str(root)
-    assert client.post("/api/runs/research/approval", json={"approve": True, "approval_id": "stale"}).status_code == 400
+    response = client.get("/api/runs/research")
+    assert response.status_code == 200 and response.json()["pending_node"] == pending
     # Copied runs retain the node and result without a connected execution environment.
     assert projects.saved_status(root / "runs/research")["pending_node"]["kind"] == kind
 

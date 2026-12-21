@@ -3,8 +3,8 @@
 from fastapi import APIRouter
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
-from mars_app.presentation import report_view
 
+from mars_app.presentation import report_view
 
 MEDIA_TYPES = {
     'md': 'text/markdown; charset=utf-8',

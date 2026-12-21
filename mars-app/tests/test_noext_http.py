@@ -4,7 +4,7 @@ import pytest
 import yaml
 
 from mars_app.launcher import validate_contract
-from test_memory_routes import workspace
+from test_commands import workspace
 
 
 def contract(**changes):

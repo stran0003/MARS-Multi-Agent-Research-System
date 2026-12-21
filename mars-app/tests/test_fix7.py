@@ -4,7 +4,7 @@ from pathlib import Path
 
 from mars import activity, api, jobs
 from mars_app import core, main, onboarding_routes, presentation
-from test_figures import archive
+from test_charts import archive
 from test_research_control import research_api
 
 

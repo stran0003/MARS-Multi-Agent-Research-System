@@ -5,8 +5,10 @@ current node and the interruption record come from `mars.api` (run_calls, run_ca
 """
 
 import inspect
+import sqlite3
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
@@ -220,7 +222,7 @@ def routes(runs_root: Callable[[], Path], project_root: Callable[[], Path], core
         if target.suffix in ('.db', '.sqlite'):
             try:
                 return {'content': '数据库只读查看：每张表最近 40 行，长字段截到 600 字。\n\n' + context_flow.db_text(target), 'editable': False}
-            except Exception as error:  # a locked or foreign database is reported, not fatal
+            except (sqlite3.Error, OSError, ValueError) as error:  # a locked or foreign database is reported, not fatal
                 return {'error': f'数据库读不了：{error}'}
         body = context_flow._read(target)
         return {'error': '文件不存在或不是文本'} if body is None else {'content': body, 'editable': False}

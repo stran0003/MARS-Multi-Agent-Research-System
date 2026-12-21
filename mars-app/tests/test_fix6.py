@@ -1,40 +1,36 @@
-"""HTTP parity for shared scales, persisted overrides, available presets and background receipts."""
+"""HTTP parity for shared scales, persisted overrides and background receipts."""
 import time
 
-from mars_app import job_routes, memory_routes
-from test_figures import archive
+from mars_app import command_routes, job_routes
+from test_charts import archive
 
 
-def test_http_axis_policy_saved_choice_and_project_presets(archive):
+def test_http_axis_policy_saved_choice(archive):
     api, ids, client = archive
     data = {'type': 'scatter', 'series': [{'x': [0, 1], 'y': [1e-11, .3]}]}
     axes = client.post('/api/figures/axes', json=data).json()
     assert axes['y']['scale'] == 'log' and axes['x']['scale'] == 'linear'
     assert not axes['x']['log_allowed']
-    available = client.get('/api/figures/presets').json()
-    assert set(available) == {'training', 'metrics', 'performance_resource'}
-    spec = client.post('/api/figures/preset', json={'kind': 'metrics', 'experiments': ids}).json()
-    saved = client.post('/api/figures', json={'spec': spec}).json()
-    spec['y'] = {'scale': 'linear'}
-    update = client.post('/api/figures', json={'id': saved['id'], 'spec': spec}).json()
+    spec = api.figure_preset('metrics', ids)
+    saved = api.save_figure(spec)
+    update = client.post(f'/api/figures/{saved["id"]}/scale', json={'axis': 'y', 'scale': 'linear'}).json()
     assert update['id'] == saved['id'] and len(client.get('/api/figures').json()) == 1
     loaded = client.get('/api/figures/' + saved['id']).json()
     assert loaded['y']['scale'] == 'linear'
     prepared = client.post('/api/figures/prepare', json={'spec': loaded}).json()
     assert prepared['y']['scale'] == 'linear'
-    assert client.get(f'/api/figures/{saved["id"]}/export/svg').status_code == 200
     switched = client.post(f'/api/figures/{saved["id"]}/scale', json={'axis': 'y', 'scale': 'log'}).json()
     assert switched['spec']['y']['scale'] == 'log' and switched['spec']['series'] == spec['series']
     assert len(client.get('/api/figures').json()) == 1
-    training = client.post('/api/figures/preset', json={'kind': 'training', 'experiments': ids}).json()
-    client.post('/api/figures', json={'id': saved['id'], 'spec': training})
+    training = api.figure_preset('training', ids)
+    api.save_figure(training, id=saved['id'])
     assert client.post(f'/api/figures/{saved["id"]}/scale', json={'axis': 'y', 'scale': 'log'}).status_code == 400
     assert client.get('/api/figures/' + saved['id']).json() == training
 
 
 def test_http_background_command_has_pollable_identity_and_original_instruction(archive, tmp_path):
     api, ids, client = archive
-    client.app.include_router(memory_routes.routes(lambda: api))
+    client.app.include_router(command_routes.routes(lambda: api))
     client.app.include_router(job_routes.routes(lambda: api, tmp_path / 'preferences.json'))
     text = '画 score 随种子变化的图'
     start = time.monotonic()

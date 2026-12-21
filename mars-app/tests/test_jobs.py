@@ -1,7 +1,6 @@
 """Service lifetime, startup recovery and views using the real facade and real workers."""
 from __future__ import annotations
 
-import json
 import os
 import socket
 import signal
@@ -14,7 +13,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from mars_app import core, hpo, job_routes, verify
+from mars_app import core, job_routes
 from mars_app.projects import ProjectStore
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -93,12 +92,11 @@ def test_service_kill_and_startup_recovery(project: Path, tmp_path: Path, kind: 
         assert client.get("/api/job-settings").json() == {"auto_resume": False}
         if mode == "auto_restart":
             assert client.put("/api/job-settings", json={"auto_resume": True}).json() == {"auto_resume": True}
-        response = client.post("/api/jobs", json={"kind": kind, "params": params}) if kind == "verify" else \
-                   client.post("/api/hpo", json={"spec": params})
+        response = client.post("/api/jobs", json={"kind": kind, "params": params})
         assert response.status_code == 200, response.text
         job_id = response.json()["id"]
         wait_for(lambda: records(ledger))
-        assert client.get(f"/api/{kind}/{job_id}").json()["state"] == "running"
+        assert client.get(f"/api/jobs/{job_id}").json()["state"] == "running"
         close_server(process, client)
         assert api.status(job_id)["running"]
         if mode != "service":
@@ -111,10 +109,10 @@ def test_service_kill_and_startup_recovery(project: Path, tmp_path: Path, kind: 
         if mode == "restart":
             tasks = client.get("/api/jobs").json()["tasks"]
             assert next(task for task in tasks if task["id"] == job_id)["state"] == "interrupted"
-            assert client.get(f"/api/{kind}/{job_id}").json()["state"] == "interrupted"
+            assert client.get(f"/api/jobs/{job_id}").json()["state"] == "interrupted"
             assert client.post(f"/api/jobs/{job_id}/resume").status_code == 200
         result = finish(project, job_id)
-        assert client.get(f"/api/{kind}/{job_id}").json()["state"] == "completed"
+        assert client.get(f"/api/jobs/{job_id}").json()["state"] == "completed"
         assert len(completed(ledger)) == len(set(completed(ledger))) == expected
         if kind == "verify":
             assert "实现完成" in client.get(f"/api/runs/{params['run_id']}/log").text
@@ -125,70 +123,6 @@ def test_service_kill_and_startup_recovery(project: Path, tmp_path: Path, kind: 
         if job_id:
             api.stop(job_id, wait_seconds=1)
         close_server(process, client)
-
-
-@pytest.mark.parametrize("kind", ["verify", "hpo"])
-def test_task_list_reads_one_snapshot_and_merges_legacy_files(tmp_path: Path, kind: str):
-    legacy = "20261216-111111-0001"
-
-    class Project:
-        calls = 0
-
-        def list(self):
-            self.calls += 1
-            return [
-                {"id": "first", "kind": kind, "params": {"legacy_id": legacy, "run_id": "r"},
-                 "state": "completed", "created_at": 1, "running": False},
-                {"id": "second", "kind": kind, "params": {"run_id": "r"},
-                 "state": "interrupted", "created_at": 2, "running": False},
-                {"id": "internal", "kind": "verify", "params": {"implementation_only": True}},
-            ]
-
-        def job_detail(self, identity):
-            return {"id": identity, "result": {}, "state": "completed", "running": False}
-
-        def compare_verification(self, *args, **kwargs):
-            return {"all_ok": True}
-
-    project = Project()
-    (tmp_path / legacy).mkdir()
-    for name in ("job.json", "spec.json"):
-        (tmp_path / legacy / name).write_text("{}")
-    manager = (hpo.HpoManager(tmp_path, lambda _: project) if kind == "hpo"
-               else verify.VerifyManager(tmp_path, tmp_path, lambda _: project))
-    assert [row["id"] for row in manager.list()] == [legacy, "second"]
-    assert project.calls == 1
-
-
-def test_managers_submit_and_reopen_legacy_views(project: Path, tmp_path: Path) -> None:
-    api = scoped(str(project))
-    manager = hpo.HpoManager(tmp_path / "legacy-hpo", scoped, str(project))
-    sid = manager.create(hpo_params(project))
-    try:
-        finish(project, sid)
-        reopened = hpo.HpoManager(tmp_path / "legacy-hpo", scoped, str(project))
-        assert reopened.detail(sid)["counts"]["complete"] == 2
-        assert reopened.list()[0]["id"] == sid
-        params = verify_params(project)
-        legacy_id = "20261112-000000-abcd"
-        legacy_root = tmp_path / "legacy-verify"
-        folder = legacy_root / legacy_id
-        folder.mkdir(parents=True)
-        (folder / "job.json").write_text(json.dumps({**params, "id": legacy_id, "project_root": str(project),
-            "stage": "evaluating", "implementation": None, "results": {}, "metrics": api.search_space()["metrics"],
-            "created": "2026-11-12", "error": None}))
-        verifier = verify.VerifyManager(legacy_root, project / "runs", scoped, str(project))
-        assert verifier.detail(legacy_id)["state"] == "interrupted"
-        before = (folder / "job.json").read_bytes()
-        verifier.resume(legacy_id)
-        task = next(task for task in api.list() if task["kind"] == "verify")
-        finish(project, task["id"])
-        assert verifier.detail(legacy_id)["stage"] == "done"
-        assert len(verifier.list()) == 1
-        assert (folder / "job.json").read_bytes() == before
-    finally:
-        for task in api.list():
-            api.stop(task["id"], wait_seconds=1)
 
 
 def test_execution_sandbox_is_shared_with_new_processes(tmp_path, monkeypatch):
@@ -324,10 +258,18 @@ def test_budget_buttons_reach_real_kernel_closeout(project, tmp_path, monkeypatc
                 'task': str(task_path), 'run_id': run.run_dir.name, 'contract_confirmed': True}})
             assert response.status_code == 200, response.text
             job_id = response.json()['id']
-            def parked(kind):
-                state = api.status(run.run_dir.name)
-                task = api.status(job_id)
-                return state if (state.get('pending_node') or {}).get('kind') == kind and not task['running'] else None
+
+            def parked(kind, *, iterations=None):
+                # A running worker may still be replacing budget.json on Windows.
+                if api.status(job_id)['running']:
+                    return None
+                state = api.status(run.run_dir.name, include_efficiency=False)
+                if (state.get('pending_node') or {}).get('kind') != kind:
+                    return None
+                if iterations is not None and len(state['routes'][0]['iterations']) != iterations:
+                    return None
+                return state
+
             wait_for(lambda: parked('proposals'))
             api.approve_research(run.run_dir.name, ['P00'])
             wait_for(lambda: parked('conclusion'))
@@ -337,7 +279,7 @@ def test_budget_buttons_reach_real_kernel_closeout(project, tmp_path, monkeypatc
                 assert response.status_code == 200, response.text
                 response = client.post(url + '/resume')
                 assert response.status_code == 200, response.text
-                state = wait_for(lambda: parked('conclusion') if len(api.status(run.run_dir.name)['routes'][0]['iterations']) == 2 else None)
+                state = wait_for(lambda: parked('conclusion', iterations=2))
                 assert state['budget_status']['used']['max_rounds'] == 2
                 api.approve_research(run.run_dir.name)
                 assert finish(project, job_id)['state'] == 'completed'
@@ -355,37 +297,3 @@ def test_budget_buttons_reach_real_kernel_closeout(project, tmp_path, monkeypatc
             if job_id:
                 api.stop(job_id, wait_seconds=1)
             close_server(process, client)
-
-
-def test_legacy_optuna_running_trial_keeps_its_number_and_dataset_results(project: Path) -> None:
-    import optuna
-    api = scoped(str(project))
-    spec = hpo_params(project)
-    sid = "20261112-000000-abcd"
-    folder = project / "hpo" / sid
-    folder.mkdir(parents=True)
-    spec_file = folder / "spec.json"
-    spec_file.write_text(json.dumps(spec))
-    study = optuna.create_study(study_name=sid, storage=f"sqlite:///{folder / 'study.db'}", direction="minimize")
-    trial = study.ask()
-    rate = trial.suggest_float("learning_rate", 0.01, 0.2)
-    first = api.evaluate(spec["target"]["dir"], "clean", spec["steps"], spec["seed"], baseline=True,
-                         overrides={"learning_rate": rate})
-    trial.set_user_attr("dclean", first)
-    manager = hpo.HpoManager(project / "hpo", scoped, str(project))
-    assert manager.detail(sid)["trials"][0]["datasets"]["clean"]["ok"]
-    assert manager.detail(sid)["state"] == "interrupted"
-    original = spec_file.read_bytes()
-    manager.start(sid)
-    task = next(task for task in api.list() if task["kind"] == "hpo")
-    try:
-        result = finish(project, task["id"])
-        assert result["result"]["trials"][0]["number"] == 0
-        assert result["result"]["trials"][0]["params"]["learning_rate"] == rate
-        assert manager.detail(sid)["counts"]["complete"] == 2
-        assert len(manager.list()) == 1
-        done = completed(project / "evaluation-ledger.jsonl")
-        assert len(done) == len(set(done)) == 6
-        assert spec_file.read_bytes() == original
-    finally:
-        api.stop(task["id"], wait_seconds=1)

@@ -5,12 +5,16 @@ from __future__ import annotations
 import json
 import logging
 import uuid
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
+
 from mars_app.presentation import task_view
+
+logger = logging.getLogger(__name__)
 
 
 def preferences(path: Path) -> dict[str, bool]:
@@ -56,9 +60,9 @@ def scan(store: Any, api_for: Callable[[str | None], Any], auto_resume: bool) ->
                         try:
                             api.resume(task["id"])
                         except (OSError, ValueError, RuntimeError):
-                            logging.exception("Unable to resume task %s", task["id"])
+                            logger.exception("Unable to resume task %s", task["id"])
         except (OSError, ValueError, RuntimeError, HTTPException):
-            logging.exception("Unable to scan tasks in project %s", project["id"])
+            logger.exception("Unable to scan tasks in project %s", project["id"])
     return pending
 
 

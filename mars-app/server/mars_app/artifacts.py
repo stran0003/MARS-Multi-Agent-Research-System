@@ -679,7 +679,7 @@ def technical_points(run_dir, routes):
                 continue
             proposal = item.get('proposal') or item
             if proposal.get('title') and proposal.get('id'):
-                diagram = re.search(r'```mermaid\s*\n(.*?)```', str(proposal.get('implementation_spec', '')), re.S | re.I)
+                diagram = re.search(r'```mermaid\s*\n(.*?)```', str(proposal.get('implementation_spec', '')), re.DOTALL | re.IGNORECASE)
                 points.append(
                     {
                         'title': proposal['title'],
@@ -799,86 +799,3 @@ def detail(run_dir: Path, status: dict[str, Any], events: list[dict[str, Any]]) 
         "user_proposal": proposal.read_text(encoding="utf-8", errors="replace") if proposal.exists() else None,
         "implementation": status.get("implementation"),
     }
-
-
-def training_curves(run_dir: Path, jobs: list[dict], experiment_data=None) -> list[dict]:
-    """Combine run-scoped live progress with archived evaluation data."""
-    rows = []
-
-    def append(key, meta, progress, live):
-        curve = progress.get('curve')
-        if not isinstance(curve, list):
-            return
-        points = [
-            p
-            for p in curve
-            if isinstance(p, list) and len(p) == 2 and all(type(v) in (float, int) and math.isfinite(v) for v in p)
-        ]
-        if points:
-            stride = max(1, math.ceil((len(points) - 1) / 1000))
-            rows.append(
-                dict(
-                    id=key,
-                    dataset=meta.get('dataset'),
-                    seed=meta.get('seed'),
-                    stage=meta.get('stage'),
-                    baseline=bool(meta.get('baseline')),
-                    route=meta.get('route') or meta.get('candidate_id'),
-                    iteration=meta.get('iteration'),
-                    metric=progress.get('metric') or 'Loss',
-                    points=points[:-1:stride] + points[-1:],
-                    live=live,
-                )
-            )
-
-    for job in jobs:
-        if job.get('run_id') == run_dir.name and job.get('stage') != 'holdout':
-            append(str(job.get('started')), job, job.get('progress') or {}, True)
-    owners = [run_dir]
-    # Research workers archive evaluations under their job. Confirm the link in both directions.
-    job_id = run_dir / 'job_id'
-    if job_id.is_file() and job_id.resolve().is_relative_to(run_dir.resolve()):
-        owner = job_id.read_text(encoding='utf-8').strip()
-        if owner.startswith('job-') and RUN_ID.fullmatch(owner):
-            job_file = run_dir.parent / 'jobs' / owner / 'job.json'
-            archive = run_dir.parent / owner
-            if job_file.resolve().is_relative_to(run_dir.parent.resolve()) and archive.resolve().is_relative_to(run_dir.parent.resolve()):
-                job = _json(job_file, {}) or {}
-                if (job.get('params') or {}).get('run_id') == run_dir.name:
-                    owners.append(archive)
-    archived = {}
-    for owner_dir in owners:
-        for path in sorted((owner_dir / 'evaluations').glob('*/result.json')):
-            key = path.parent.name
-            if re.fullmatch(r'[0-9a-f]{32}', key) and path.resolve().is_relative_to(owner_dir.resolve()):
-                archived.setdefault(key, path)
-    if experiment_data:
-        for stage in ('screen', 'verify'):
-            baseline = _json(run_dir / 'step2' / f'baseline_{stage}.json', {})
-            for dataset, reference in baseline.items() if isinstance(baseline, dict) else ():
-                for key in reference.get('evaluation_ids', []) if isinstance(reference, dict) else []:
-                    if not isinstance(key, str) or key in archived or not re.fullmatch(r'[0-9a-f]{32}', key):
-                        continue
-                    source = experiment_data(key, 'training-loss.json')
-                    if source:
-                        path = Path(source).parent.parent / 'result.json'
-                        meta = _json(path) or {}
-                        if meta.get('baseline') and meta.get('dataset') == dataset and meta.get('stage') != 'holdout':
-                            archived[key] = path
-    for key, path in archived.items():
-        meta = _json(path) or {}
-        if not isinstance(meta, dict) or meta.get('stage') == 'holdout':
-            continue
-        if not meta.get('route'):
-            candidate = str(meta.get('candidate_id') or '').removeprefix(run_dir.name + '-')
-            family = re.fullmatch(r'([A-Z][A-Za-z0-9_-]*)-i([0-9]+)(?:-repair[0-9]+)?', candidate)
-            if family:
-                meta = {**meta, 'route': family[1], 'iteration': int(family[2])}
-        for name in ('training-loss-updates.json', 'training-loss.json'):
-            trace = path.parent / 'data' / name
-            data = _json(trace) if trace.resolve().is_relative_to(path.parent.resolve()) else None
-            if isinstance(data, dict):
-                append(key if name == 'training-loss.json' else key + '/updates', meta, data, False)
-            elif name == 'training-loss.json':
-                append(key, meta, meta, False)
-    return rows

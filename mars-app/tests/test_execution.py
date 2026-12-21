@@ -2,7 +2,6 @@ from pathlib import Path
 
 import yaml
 
-from mars_app.hpo import normalize_spec
 from mars_app.launcher import Launcher, validate_contract
 from mars_app.settings import Settings
 
@@ -20,18 +19,6 @@ def test_contract_environment_is_validated_and_saved(tmp_path: Path) -> None:
         path = Launcher(settings).write_task(f"env-{environment}", contract, True)
         assert yaml.safe_load(path.read_text())["execution"]["environment"] == environment
         assert "execution" not in template
-
-
-def test_search_keeps_environment_when_normalizing() -> None:
-    spec = {"target": {"kind": "baseline", "dir": "/baseline"}, "datasets": ["a"], "steps": 8,
-            "n_trials": 2, "parallel": 1, "params": [{"key": "learning_rate", "mode": "choices", "choices": [0.001]}]}
-    space = {"datasets": ["a"], "keys": [{"key": "learning_rate", "type": "float", "declared": True}],
-             "metrics": {"primary": "error", "fields": {"error": {"better": "lower"}}}}
-    for environment in ("local", "remote"):
-        cleaned, errors = normalize_spec({**spec, "environment": environment}, space, lambda _: True)
-        assert errors == [] and cleaned["environment"] == environment
-    _, errors = normalize_spec({**spec, "environment": "auto"}, space, lambda _: True)
-    assert any("执行环境" in error for error in errors)
 
 
 def test_state_changes_only_from_this_app() -> None:

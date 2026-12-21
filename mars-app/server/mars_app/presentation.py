@@ -114,14 +114,23 @@ def candidate(value: str) -> dict:
     return {'zh': (value or '—')[:8], 'en': (value or '—')[:8]}
 
 
-def experiment(row: dict, metrics: dict, datasets: list[dict] = ()) -> dict:
-    from mars_app.figure_routes import _flat
+def _flat(row, prefix=''):
+    result = {}
+    for key, value in row.items():
+        name = f'{prefix}.{key}' if prefix else key
+        if isinstance(value, dict):
+            result.update(_flat(value, name))
+        elif not isinstance(value, list):
+            result[name] = value
+    return result
 
+
+def experiment(row: dict, metrics: dict, datasets: list[dict] = ()) -> dict:
     flat = _flat(row)
 
     def measured(key, value):
         meta = metrics.get('fields', {}).get(key.split('.')[-1], {})
-        error = re.search(r'误差|损失|error|loss|rmse|mse|mae', key + ' ' + str(meta.get('label', '')), re.I)
+        error = re.search(r'误差|损失|error|loss|rmse|mse|mae', key + ' ' + str(meta.get('label', '')), re.IGNORECASE)
         return number(value, 3 if error else 4)
 
     cells = {key: measured(key, value) for key, value in flat.items()}

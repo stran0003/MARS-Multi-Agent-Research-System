@@ -3,7 +3,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 import json
 
-from mars_app import library, main, memory_routes
+from mars_app import command_routes, library, main
 
 
 def test_command_runtime_failure_is_json_with_readable_reason():
@@ -12,7 +12,7 @@ def test_command_runtime_failure_is_json_with_readable_reason():
             raise RuntimeError('分析脚本的系统沙箱不可用，请在允许启动沙箱的环境重试')
     app = FastAPI()
     app.add_exception_handler(RuntimeError, main.execution_error)
-    app.include_router(memory_routes.routes(lambda: Core()))
+    app.include_router(command_routes.routes(lambda: Core()))
     assert main.app.exception_handlers[RuntimeError] == main.execution_error
     with TestClient(app) as client:
         response = client.post('/api/commands', json={'text': '分析现有实验'})

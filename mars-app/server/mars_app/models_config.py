@@ -63,9 +63,9 @@ def config_path() -> Path | None:
 
 def load(path: Path) -> dict[str, Any]:
     data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    if not isinstance(data, dict):
-        raise ValueError(f"{path} 不是 YAML 映射")
-    return data
+    if isinstance(data, dict):
+        return data
+    raise ValueError(f"{path} 不是 YAML 映射")
 
 
 def env_paths(cfg: dict[str, Any], path: Path) -> list[Path]:
@@ -144,15 +144,12 @@ def merge(original: dict[str, Any], edited: dict[str, Any]) -> dict[str, Any]:
     merged = copy.deepcopy(original)
     for section, allowed in (("providers", PROVIDER_FIELDS), ("roles", ROLE_FIELDS)):
         before = original.get(section) or {}
-
-        def prior(name: str) -> dict[str, Any]:
+        merged[section] = {}
+        for name, entry in (edited.get(section) or {}).items():
             source = (original.get("roles") or {}).get(name, {}).get("provider") if section == "providers" else None
-            return before.get(name) or before.get(source) or {}
-
-        merged[section] = {
-            name: {**{k: v for k, v in prior(name).items() if k not in allowed}, **_clean(entry or {}, allowed)}
-            for name, entry in (edited.get(section) or {}).items()
-        }
+            prior = before.get(name) or before.get(source) or {}
+            extra = {k: v for k, v in prior.items() if k not in allowed}
+            merged[section][name] = {**extra, **_clean(entry or {}, allowed)}
     merged["fallbacks"] = {k: v for k, v in (edited.get("fallbacks") or {}).items() if v}
     if edited.get("retries") is not None:
         merged["retries"] = edited["retries"]
@@ -238,7 +235,8 @@ def _owner_only(path: Path) -> str | None:
             result = subprocess.run(
                 ["icacls", str(path), "/inheritance:r", "/grant:r", f"{user}:F"],
                 capture_output=True,
-                text=True,
+                encoding="oem",
+                errors="replace",
                 check=False,
             )
             return None if result.returncode == 0 else f"icacls 失败：{result.stderr.strip()[:200]}"

@@ -13,8 +13,8 @@ from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
 from mars import api
-from mars_app import core, memory_routes, report_routes
-from test_figures import archive
+from mars_app import command_routes, core, report_routes
+from test_charts import archive
 
 
 @pytest.fixture
@@ -45,15 +45,14 @@ def attach(scoped):
     @app.exception_handler(OSError)
     async def invalid(_request, error): return JSONResponse({'detail': str(error)}, status_code=400)
     app.include_router(report_routes.routes(lambda: scoped))
-    app.include_router(memory_routes.routes(lambda: scoped))
+    app.include_router(command_routes.routes(lambda: scoped))
     return TestClient(app)
 
 
 def test_report_http_sources_exports_and_project_isolation(archive, tmp_path):
-    scoped, ids, charts = archive
+    scoped, ids, _ = archive
     client = attach(scoped)
-    spec = charts.post('/api/figures/preset', json={'kind': 'training', 'experiments': ids[:2]}).json()
-    figure = charts.post('/api/figures', json={'spec': spec}).json()
+    figure = scoped.save_figure(scoped.figure_preset('training', ids[:2]))
     spec = {'title': 'Traceable HTTP report', 'blocks': [{'type': 'text', 'text': 'Measured records'},
         {'type': 'figure', 'figure': figure['id']}, {'type': 'table', 'query': {'filters': {'id': ids}}, 'columns': ['id', 'metrics.score']},
         {'type': 'number', 'experiment': ids[0], 'metric': 'score'}]}

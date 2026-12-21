@@ -1,47 +1,43 @@
-"""mars-app HTTP API: run dashboard data, live event stream, human approval, run control — all via mars.api."""
+"""HTTP API and frontend hosting for the MARS workbench."""
 
 from __future__ import annotations
 
 import asyncio
 import inspect
-import json
 import os
 import re
-import subprocess
-import sys
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import Any, AsyncIterator, Callable, Literal
+from typing import Any, Literal
 
 import yaml
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
+from mars_workbench.bootstrap import create_v1_router
 from pydantic import BaseModel, Field, StrictInt
 
 from mars_app import (
     artifacts,
+    chart_routes,
+    command_routes,
     core,
-    evolution,
     export,
     gpu,
-    hpo,
-    models_config,
-    verify,
-    projects,
-    workspace_routes,
-    library,
     job_routes,
-    memory_routes,
-    figure_routes,
+    library,
+    models_config,
+    onboarding_routes,
+    presentation,
+    projects,
     report_routes,
     sysview,
+    workspace_routes,
 )
 from mars_app.launcher import Launcher
 from mars_app.settings import APP_ROOT, Settings
-from mars_app import presentation, onboarding_routes
-from mars_workbench.bootstrap import create_v1_router
 
 settings = Settings.from_env()
 launcher = Launcher(settings)
@@ -69,9 +65,6 @@ READ_POSTS = {
     '/api/projects/remote-check',
     '/api/figures/prepare',
     '/api/figures/axes',
-    '/api/figures/preset',
-    '/api/figures/correlate',
-    '/api/experiments/export',
     '/api/reports/prepare',
     '/v1/projects/{pid}/memory/screen',
 }
@@ -138,8 +131,8 @@ async def project_scope(request: Request, call_next):
             return JSONResponse({"detail": "演示项目只读：可以查看结果，不能启动或修改。"}, status_code=403)
         if (
             not project["connected"]
-            and request.url.path.startswith(("/api/runs", "/api/study-drafts", "/api/refine", "/api/hpo", "/api/verify", "/api/jobs/"))
-            and (request.method not in ("GET", "HEAD") or request.url.path.startswith(("/api/hpo", "/api/verify")))
+            and request.url.path.startswith(("/api/runs", "/api/study-drafts", "/api/jobs/"))
+            and request.method not in ("GET", "HEAD")
         ):
             return JSONResponse(
                 {
@@ -226,9 +219,9 @@ def _core_supports_projects() -> bool:
 
 
 app.include_router(job_routes.routes(_api, settings.data_dir / "job-settings.json"))
-def named_project_evidence(text):
-    import re
 
+
+def named_project_evidence(text):
     selected = projects.selected.get() or {}
     if '项目' not in text and 'project' not in text.lower():
         return []
@@ -238,7 +231,7 @@ def named_project_evidence(text):
             continue
         for label in (project['name'], project['id']):
             name = re.escape(label)
-            if re.search(rf'(?:项目|project)\s*[「“"]?{name}(?![a-zA-Z0-9])|{name}[」”"]?\s*(?:项目|project)', text, re.I):
+            if re.search(rf'(?:项目|project)\s*[「“"]?{name}(?![a-zA-Z0-9])|{name}[」”"]?\s*(?:项目|project)', text, re.IGNORECASE):
                 matches.append(project)
                 break
     references = []
@@ -262,7 +255,7 @@ def named_project_evidence(text):
     return references
 
 
-app.include_router(memory_routes.routes(_api, named_project_evidence))
+app.include_router(command_routes.routes(_api, named_project_evidence))
 app.include_router(sysview.routes(
     _runs_root,
     lambda: Path(_project_root() or settings.core_root),
@@ -278,74 +271,6 @@ if os.environ.get("MARS_DEMO_PROJECT"):  # the installer's read-only demo projec
     project_store.register(os.environ["MARS_DEMO_PROJECT"])
 if os.environ.get("MARS_DEFAULT_PROJECT"):
     project_store.register(os.environ["MARS_DEFAULT_PROJECT"])
-
-# Managers only submit core tasks and read views. Older app directories remain readable.
-_managers: dict[tuple[str, str], Any] = {}
-
-
-def _manager(kind: str) -> Any:
-    root = _project_root()
-    key = (kind, root or "")
-    if key not in _managers:
-        base = Path(root) if root else settings.data_dir
-        _managers[key] = (
-            hpo.HpoManager(base / "hpo", _api_for, root)
-            if kind == "hpo"
-            else verify.VerifyManager(
-                base / "verify", Path(root) / "runs" if root else settings.runs_dir, _api_for, root
-            )
-        )
-    return _managers[key]
-
-
-def _candidates(api: Any) -> list[dict[str, Any]]:
-    """Every Step2 iteration that still has a checkout (newest runs first), from api.route_summaries."""
-    found = []
-    runs = _runs_root()
-    if not runs.exists():
-        return found
-    project = _project_root()
-    if project and (Path(project) / ".mars/candidate-imports.json").is_file():
-        # The installer materializes exported Git commits through the public project API; it never trains.
-        with project_store.lock:
-            result = subprocess.run(
-                [sys.executable, str(settings.deploy_root / "install/prepare_project.py"), project],
-                capture_output=True,
-                text=True,
-                timeout=180,
-            )
-        if result.returncode:
-            raise ValueError("历史候选准备失败：" + (result.stderr or result.stdout)[-1200:])
-    for path in sorted(runs.iterdir(), reverse=True):
-        if not artifacts.is_run_dir(path):
-            continue
-        try:
-            summaries = api.route_summaries(path.name)
-        except (OSError, ValueError, KeyError):
-            continue
-        for route in summaries:
-            for it in route.get("iterations", []):
-                # only candidates the coding agent produced (an iteration that stopped at implementation has no model)
-                if it.get("candidate_dir") and it.get("stopped_at") != "implementation":
-                    title = artifacts.contract(path).get('title') or '研究'
-                    found.append(
-                        {
-                            "run_id": path.name,
-                            'run_title': title,
-                            'label': {
-                                'zh': f"{title} · {route.get('route')} · 第 {it.get('iteration')} 轮",
-                                'en': f"{title} · {route.get('route')} · Round {it.get('iteration')}",
-                            },
-                            "route": route.get("route"),
-                            "iteration": it.get("iteration"),
-                            "dir": it["candidate_dir"],
-                            "branch": it.get("branch"),
-                            "change": it.get("change", ""),
-                            "stopped_at": it.get("stopped_at"),
-                            "screen": {d: (x or {}).get("worse_by") for d, x in (it.get("screen") or {}).items()},
-                        }
-                    )
-    return found
 
 
 def _run_dir(run_id: str) -> Path:
@@ -378,21 +303,6 @@ class StartRequest(BaseModel):
     run_id: str
     contract_yaml: str
     human_approval: bool = True
-
-
-class ApprovalRequest(BaseModel):
-    approve: list[str] | bool
-    approval_id: str | None = None
-
-
-@app.get("/api/doctor")
-def doctor_report():
-    return _api_for(_project_root()).doctor(refresh=False)
-
-
-@app.post("/api/doctor")
-def doctor_run():
-    return _api_for(_project_root()).doctor()
 
 
 @app.get("/api/health")
@@ -485,153 +395,6 @@ def run_detail(run_id: str, include_efficiency: bool = True) -> dict[str, Any]:
     return found
 
 
-@app.get("/api/runs/{run_id}/events")
-def run_events(run_id: str, after: int = 0) -> list[dict[str, Any]]:
-    _run_dir(run_id)
-    return _events(run_id, max(0, after))
-
-
-@app.get("/api/runs/{run_id}/stream")
-async def run_stream(run_id: str, request: Request) -> StreamingResponse:
-    """Server-sent events: one message per new event (id = line index), so clients resume with Last-Event-ID."""
-    _run_dir(run_id)
-    header = request.headers.get("last-event-id", "")
-    start = int(header) + 1 if header.isdigit() else int(request.query_params.get("after", "0") or 0)
-
-    async def generate() -> AsyncIterator[str]:
-        cursor = start
-        while not await request.is_disconnected():
-            for event in await asyncio.to_thread(_events, run_id, cursor):
-                cursor = event["index"] + 1
-                yield f"id: {event['index']}\ndata: {json.dumps(event, ensure_ascii=False, default=str)}\n\n"
-            yield ": keep-alive\n\n"
-            await asyncio.sleep(2)
-
-    return StreamingResponse(generate(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
-
-
-@app.get("/api/runs/{run_id}/routes/{route_id}/iterations/{iteration}")
-def iteration_record(run_id: str, route_id: str, iteration: int) -> dict[str, Any]:
-    found = artifacts.record(_run_dir(run_id), route_id, iteration)
-    if found is None:
-        raise HTTPException(404, f"{route_id} 第 {iteration} 轮尚无记录")
-    return found
-
-
-def _core_call(call: Callable[[], Any], missing: str) -> Any:
-    """A read-only mars.api call whose None / FileNotFoundError means "not produced yet"."""
-    try:
-        found = call()
-    except FileNotFoundError as error:
-        # the core says why (e.g. the iteration's commit is not in the candidate repository)
-        raise HTTPException(404, f"{missing}：{error}" if str(error) else missing) from error
-    except ValueError as error:
-        raise HTTPException(400, str(error)) from error
-    except (subprocess.CalledProcessError, TypeError, KeyError, OSError) as error:
-        # e.g. a recorded commit no longer in the candidate repository: say so instead of a bare 500
-        detail = (getattr(error, "stderr", "") or str(error)).strip().splitlines()
-        raise HTTPException(
-            502, f"内核读取失败（{type(error).__name__}）：{detail[-1] if detail else ''}"[:300]
-        ) from error
-    if found is None:
-        raise HTTPException(404, missing)
-    return found
-
-
-class NoteRequest(BaseModel):
-    text: str
-
-
-class SkillRequest(BaseModel):
-    name: str
-    enabled: bool = Field(strict=True)
-
-
-class ToolRequest(BaseModel):
-    name: str
-    args: dict[str, Any] = Field(default_factory=dict)
-
-
-@app.get('/api/tools')
-def tools_list() -> list[dict[str, Any]]:
-    return _core_call(lambda: _api_for(_project_root()).tool_catalog(), '无法读取工具')
-
-
-@app.post('/api/tools/run')
-def tool_run(body: ToolRequest) -> dict[str, str]:
-    return {'job_id': _core_call(lambda: _api().run_tool(body.name, body.args), '无法提交工具任务')}
-
-
-@app.get('/api/skills')
-def skills_list() -> list[dict[str, Any]]:
-    return _core_call(lambda: _api_for(_project_root()).skills(), '无法读取 Skill')
-
-
-@app.put('/api/skills')
-def skill_toggle(body: SkillRequest) -> list[dict[str, Any]]:
-    return _core_call(lambda: _api_for(_project_root()).set_skill_enabled(body.name, body.enabled), 'Skill 不存在')
-
-
-@app.get("/api/runs/{run_id}/routes/{route_id}/notes")
-def notes_list(run_id: str, route_id: str) -> list[dict[str, Any]]:
-    return artifacts.route_notes(_run_dir(run_id), route_id)
-
-
-@app.post("/api/runs/{run_id}/routes/{route_id}/notes")
-def notes_add(run_id: str, route_id: str, body: NoteRequest) -> list[dict[str, Any]]:
-    """A note for one route's next decision (api.add_route_note); the decision says whether it was adopted."""
-    run_dir, api = _run_dir(run_id), _api()
-    if not hasattr(api, "add_route_note"):
-        raise HTTPException(501, "当前内核不支持路线留言，请升级内核")
-    if not body.text.strip() or len(body.text) > 2000:
-        raise HTTPException(400, "留言不能为空，且不超过 2000 字")
-    _control(lambda: api.add_route_note(run_id, route_id, body.text.strip()) or {})
-    return artifacts.route_notes(run_dir, route_id)
-
-
-@app.get("/api/runs/{run_id}/training-loss")
-def training_loss(run_id: str):
-    run_dir = _run_dir(run_id)
-    jobs = _api().active_jobs(run_id, include_curves=True, remote_progress=True)
-    return artifacts.training_curves(run_dir, jobs, _api().experiment_data)
-
-
-@app.get("/api/runs/{run_id}/evolution")
-def run_evolution(run_id: str, route: str | None = None, iteration: int | None = None) -> dict[str, Any]:
-    """Animated evolution story: the Step1 round behind a route, then the route's rounds and researcher interventions."""
-    return evolution.build_evolution(
-        _api(), _run_dir(run_id), run_id, route=route, iteration=iteration, project_root=_project_root()
-    )
-
-
-@app.get("/api/runs/{run_id}/step1/{round_name}/story")
-def run_step1_story(run_id: str, round_name: str) -> dict[str, Any] | None:
-    """One Step1 round as the animated research story (search, screening, cards, critiques, scores)."""
-    if not (round_name[:1] == "r" and round_name[1:].isdigit()):
-        raise HTTPException(400, "轮次格式应为 r0、r1…")
-    return evolution.step1_story(_run_dir(run_id), round_name)
-
-
-@app.get("/api/runs/{run_id}/routes/{route_id}/iterations/{iteration}/diff")
-def iteration_diff(run_id: str, route_id: str, iteration: int) -> dict[str, Any]:
-    """api.iteration_diff: the candidate's changes against the iteration it was built on (patches over 200 KB truncated)."""
-    _run_dir(run_id)
-    api = _api()
-    return _core_call(
-        lambda: api.iteration_diff(run_id, route_id, iteration), f"{route_id} 第 {iteration} 轮代码不可用"
-    )
-
-
-@app.get("/api/runs/{run_id}/routes/{route_id}/iterations/{iteration}/coding")
-def iteration_coding(run_id: str, route_id: str, iteration: int) -> dict[str, Any]:
-    """api.codingagent_summary: the coding agent's repair turns and tool/permission counts, parsed by the core."""
-    _run_dir(run_id)
-    api = _api()
-    return _core_call(
-        lambda: api.codingagent_summary(run_id, route_id, iteration), f"{route_id} 第 {iteration} 轮没有编码记录"
-    )
-
-
 @app.get('/api/experiments')
 def experiments(
     limit: int = 500,
@@ -648,63 +411,9 @@ def experiments(
     return [presentation.experiment(row, declared['metrics'], declared.get('dataset_specs', [])) for row in rows]
 
 
-@app.get('/api/experiments/{id}')
-def experiment(id: str):
-    result = _api_for(_project_root()).experiment(id)
-    if result is None:
-        raise HTTPException(404, '实验不存在')
-    return presentation.experiment(result, declaration()['metrics'], declaration().get('dataset_specs', []))
-
-
-@app.get('/api/archive/{table}')
-def archive(table: Literal['candidates', 'insights', 'calls'], limit: int = 500, offset: int = 0):
-    return _api_for(_project_root()).archive(table, limit=limit, offset=offset)
-
-
-@app.get('/api/experiments/{id}/data/{name:path}')
-def experiment_data(id: str, name: str):
-    path = _api_for(_project_root()).experiment_data(id, name)
-    if path is None:
-        raise HTTPException(404, '原始数据不存在或已清理')
-    return FileResponse(path)
-
-
-@app.get("/api/runs/{run_id}/plots/{route_id}/{name:path}")
-def run_plot(run_id: str, route_id: str, name: str, iteration: int | None = None) -> FileResponse:
-    """Spectra the core keeps in runs/ (route "baseline" with name baseline_<stage>_<dataset> for the reference)."""
-    path = artifacts.plot_file(_run_dir(run_id), route_id, iteration, name)
-    if path is None:
-        raise HTTPException(404, "图像不存在")
-    return FileResponse(path)
-
-
-class EpochRequest(BaseModel):
-    candidate_dir: str | None = None
-    overrides: dict[str, Any] | None = None
-
-
-_epoch_cache: dict[str, Any] = {}
-
-
-@app.post("/api/steps-per-epoch")
-def steps_per_epoch(body: EpochRequest) -> dict[str, Any]:
-    """Optimizer steps per epoch for each bound dataset (api.steps_per_epoch builds the model and reads the data,
-    ~15 s), cached per project, candidate and overrides. steps = epochs x steps_per_epoch; steps 0 = all epochs."""
-    api = _api()
-    if not hasattr(api, "steps_per_epoch"):
-        raise HTTPException(501, "当前内核不提供每 epoch 步数，请升级内核")
-    key = json.dumps([_project_root(), body.candidate_dir, body.overrides or {}], sort_keys=True, ensure_ascii=False)
-    if key not in _epoch_cache:
-        _epoch_cache[key] = _core_call(
-            lambda: api.steps_per_epoch(body.candidate_dir, body.overrides or None), "无法计算每 epoch 步数"
-        )
-    return _epoch_cache[key]
-
-
 @app.get("/api/jobs")
 def jobs(remote_progress: bool = False) -> dict[str, Any]:
-    """What is computing now: the core's registered jobs (training / coding) plus this app's own searches and
-    verifications. remote_progress reads remote training progress over ssh (~1 s), so callers ask for it on demand."""
+    """List active jobs and project tasks. Fetch remote training progress over SSH only on request."""
     if not _connected():
         return {
             "tasks": [],
@@ -886,19 +595,6 @@ def export_run(run_id: str, fmt: str) -> FileResponse:
     return FileResponse(path, media_type=export.MEDIA_TYPES[fmt], filename=path.name)
 
 
-@app.get("/api/plot")
-def plot(path: str) -> FileResponse:
-    """Evaluation images referenced by records and evaluations: .png files under the selected project folder
-    (relative paths resolve there, e.g. a copied project's verify/<id>/plots/)."""
-    root = Path(_project_root()).resolve() if _project_root() else None
-    target = (root / path if root and not Path(path).is_absolute() else Path(path)).resolve()
-    allowed = [root] if root else []
-    if not any(base in target.parents for base in allowed) or target.suffix != ".png" or not target.is_file():
-        raise HTTPException(404, "图像不存在")
-    return FileResponse(target)
-
-
-# ----- human approval (Step1 → Step2) -----
 def _pending(run_id: str) -> dict[str, Any] | None:
     """The approval the run is parked at, per api.status() (phase awaiting_approval + pending_approval)."""
     run_dir = _run_dir(run_id)
@@ -921,17 +617,6 @@ def _pending(run_id: str) -> dict[str, Any] | None:
     )
 
 
-@app.get("/api/runs/{run_id}/proposals/{round_name}")
-def proposal_round(run_id: str, round_name: str) -> dict[str, Any]:
-    run = _run_dir(run_id)
-    if not round_name.startswith("r") or not round_name[1:].isdigit():
-        raise HTTPException(400, "提案轮次格式不正确")
-    ranking = artifacts._json(run / "step1" / round_name / "ranking.json", []) or []
-    if not ranking and not (run / 'step1' / round_name / 'proposal_exceptions.json').is_file():
-        raise HTTPException(404, "这一轮还没有评审排序")
-    return {"enabled": True, "pending": False, **artifacts.approval(run, round_name, ranking, artifacts.contract(run))}
-
-
 def _control(action: Callable[[], dict[str, Any]]) -> dict[str, Any]:
     """Run a mars.api control call; its refusals (unknown run, already running, id taken) become 4xx."""
     try:
@@ -942,37 +627,6 @@ def _control(action: Callable[[], dict[str, Any]]) -> dict[str, Any]:
         raise HTTPException(409, str(error)) from error
     except OSError as error:
         raise HTTPException(500, f"无法启动内核命令行：{error}") from error
-
-
-@app.get("/api/runs/{run_id}/approval")
-def approval_status(run_id: str) -> dict[str, Any]:
-    pending = _pending(run_id)
-    return {"enabled": True, "pending": pending is not None, **(pending or {})}
-
-
-@app.post("/api/runs/{run_id}/approval", status_code=202)
-def approve(run_id: str, body: ApprovalRequest) -> dict[str, Any]:
-    pending = _pending(run_id)
-    if pending is None:
-        raise HTTPException(409, "这个运行当前没有等待确认的方案")
-    if pending.get("node"):
-        answer = {"approve": body.approve} if isinstance(body.approve, bool) else body.approve
-        return _control(
-            lambda: _api().approve_research(run_id, answer, approval_id=body.approval_id) or {"run_id": run_id}
-        )
-    if isinstance(body.approve, bool):
-        raise HTTPException(400, "此节点需要选择方案")
-    selection = [s.strip() for s in body.approve if s.strip()]
-    problems = artifacts.validate_selection(selection, pending)  # the core's handoff fails on unknown ids
-    if problems:
-        raise HTTPException(400, "；".join(problems))
-    api = _api()
-
-    def answer() -> dict[str, Any]:
-        api.resume(run_id, approve=selection)
-        return {"run_id": run_id, "approve": selection, "round": pending["round"]}
-
-    return _control(answer)
 
 
 class ResearchControlRequest(BaseModel):
@@ -1002,174 +656,6 @@ def research_control(run_id: str, body: ResearchControlRequest) -> dict[str, Any
     if body.action not in actions:
         raise HTTPException(400, "未知研究操作")
     return _control(lambda: actions[body.action]() or {"run_id": run_id, "saved": True})
-
-
-# ----- hyperparameter search (Optuna over api.evaluate overrides) -----
-class StudyRequest(BaseModel):
-    spec: dict[str, Any]
-
-
-@app.get("/api/hpo/meta")
-def hpo_meta() -> dict[str, Any]:
-    """Search space, the baseline checkout and every candidate iteration that still has a checkout."""
-    api = _api()
-    return {
-        "default_datasets": api.datasets('page', limit=1)['default_datasets'],
-        "search_space": api.search_space(),
-        "baseline_dir": str(api.baseline_dir()),
-        "max_parallel": gpu.MAX_PARALLEL,
-        "max_trials": hpo.MAX_TRIALS,
-        "candidates": _candidates(api),
-    }
-
-
-@app.get("/api/hpo")
-def hpo_list() -> list[dict[str, Any]]:
-    return _manager('hpo').list()
-
-
-@app.post("/api/hpo")
-def hpo_create(body: StudyRequest) -> dict[str, Any]:
-    api = _api()
-    spec, problems = hpo.normalize_spec(body.spec, api.search_space(), lambda d: Path(d).is_dir())
-    if problems:
-        raise HTTPException(400, "；".join(problems))
-    return {"id": _manager('hpo').create({**spec, "project_root": _project_root()})}
-
-
-def _task_control(kind: str, identity: str, action: str) -> dict[str, Any]:
-    if action not in ("stop", "resume"):
-        raise HTTPException(404, f"未知操作 {action}")
-    # Invalid HPO parameters remain input errors (400). Verify uses 409 for invalid state.
-    conflicts = (RuntimeError,) if kind == "hpo" else (RuntimeError, ValueError)
-    try:
-        manager = _manager(kind)
-        if action == "stop":
-            manager.stop(identity)
-        elif kind == "hpo":
-            manager.start(identity)
-        else:
-            manager.resume(identity)
-    except KeyError as error:
-        label = "寻优" if kind == "hpo" else "验证"
-        raise HTTPException(404, f"{label} {identity} 不存在") from error
-    except conflicts as error:
-        raise HTTPException(409, str(error)) from error
-    return {"id": identity, "action": action}
-
-
-@app.get("/api/hpo/{sid}")
-def hpo_detail(sid: str) -> dict[str, Any]:
-    try:
-        return _manager('hpo').detail(sid)
-    except KeyError as error:
-        raise HTTPException(404, f"寻优 {sid} 不存在") from error
-
-
-@app.post("/api/hpo/{sid}/{action}")
-def hpo_control(sid: str, action: str) -> dict[str, Any]:
-    return _task_control("hpo", sid, action)
-
-
-# ----- simulation verification (implement → evaluate candidate and baseline) -----
-class VerifyRequest(BaseModel):
-    title: str = ""
-    template: str
-    spec: str
-    datasets: list[str]
-    steps: int
-    seed: int = 2026
-    parent: str = "mars/base"
-    environment: Literal["local", "remote"] | None = None
-
-
-@app.get("/api/verify/meta")
-def verify_meta() -> dict[str, Any]:
-    api = _api()
-    return {
-        "default_datasets": api.datasets('page', limit=1)['default_datasets'],
-        "templates": [{"name": t["name"], "title": t["title"]} for t in launcher.templates(_tasks_dir())],
-        "datasets": api.search_space().get("datasets", []),
-        "max_parallel": gpu.MAX_PARALLEL,
-        "parents": [
-            {key: c[key] for key in ("branch", "run_title", "label", "change", "run_id", "route", "iteration")}
-            for c in _candidates(api)
-            if c.get("branch")
-        ],
-    }
-
-
-@app.get("/api/verify")
-def verify_list() -> list[dict[str, Any]]:
-    return _manager('verify').list()
-
-
-@app.post("/api/verify")
-def verify_create(body: VerifyRequest) -> dict[str, Any]:
-    api = _api()
-    datasets = api.search_space().get("datasets", [])
-    problems = []
-    if not body.spec.strip():
-        problems.append("方案描述不能为空")
-    if not body.datasets or any(d not in datasets for d in body.datasets):
-        problems.append(f"数据集必须是 {datasets} 中的一个或多个")
-    if body.steps < 0:
-        problems.append("训练步数不能为负（0 表示完整预算）")
-    if body.parent != "mars/base" and not body.parent.startswith("cand/"):
-        problems.append("只能在基线或某个候选分支上实现")
-    try:
-        task = launcher.template_path(body.template, _tasks_dir())
-    except ValueError as error:
-        problems.append(str(error))
-    if problems:
-        raise HTTPException(400, "；".join(problems))
-    vid = _manager('verify').create(
-        body.title.strip()[:120],
-        task,
-        body.spec,
-        list(dict.fromkeys(body.datasets)),
-        body.steps,
-        body.seed,
-        body.parent,
-        body.environment,
-        _project_root(),
-    )
-    return {"id": vid}
-
-
-@app.get("/api/verify/{vid}")
-def verify_detail(vid: str) -> dict[str, Any]:
-    try:
-        return _manager('verify').detail(vid)
-    except KeyError as error:
-        raise HTTPException(404, f"验证 {vid} 不存在") from error
-
-
-@app.post("/api/verify/{vid}/{action}")
-def verify_control(vid: str, action: str) -> dict[str, Any]:
-    return _task_control("verify", vid, action)
-
-
-# ----- refine (the user's own design evolves near itself) -----
-class RefineRequest(BaseModel):
-    run_id: str
-    contract_yaml: str
-    proposal: str
-    human_approval: bool = True
-
-
-@app.post("/api/refine")
-def refine(body: RefineRequest) -> dict[str, Any]:
-    try:
-        spec = yaml.safe_load(body.contract_yaml)
-    except yaml.YAMLError as error:
-        raise HTTPException(400, f"研究约定不是合法的 YAML：{error}") from error
-    api = _api()
-    return _control(
-        lambda: launcher.start_refine(
-            api, body.run_id.strip(), spec, body.proposal, body.human_approval, _runs_root(), _tasks_dir()
-        )
-    )
 
 
 # ----- model connection settings (the file MARS_MODELS_CONFIG points at; keys only in its env file) -----
@@ -1335,21 +821,7 @@ def stop_run(run_id: str) -> dict[str, Any]:
     return {"run_id": run_id, "stopped": True}
 
 
-class StopRouteRequest(BaseModel):
-    reason: str = "研究员在工作台停止了此路线"
-
-
-@app.post("/api/runs/{run_id}/routes/{route_id}/stop")
-def stop_route(run_id: str, route_id: str, body: StopRouteRequest) -> dict[str, Any]:
-    found = run_detail(run_id)
-    route = next((r for r in found["routes"] if r["id"] == route_id), None)
-    if not route or route["status"] != "active" or found["state"] != "running":
-        raise HTTPException(409, "这条路线当前没有在进化")
-    _api().stop_route(run_id, route_id, reason=body.reason[:1000])
-    return {"requested": True}
-
-
-app.include_router(figure_routes.routes(lambda: _api_for(_project_root())))
+app.include_router(chart_routes.routes(lambda: _api_for(_project_root())))
 app.include_router(workspace_routes.routes(project_store, _api))
 
 

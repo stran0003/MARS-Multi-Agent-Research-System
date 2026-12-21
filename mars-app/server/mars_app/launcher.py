@@ -6,8 +6,8 @@ writes the task file the app generated and validates it before the core sees it.
 
 from __future__ import annotations
 
-from pathlib import Path
 import math
+from pathlib import Path
 from typing import Any
 
 import yaml
@@ -134,29 +134,6 @@ class Launcher:
         task = self.write_task(run_id, spec, human_approval, runs_dir, tasks_dir)
         started = api.start_run(task, run_id=run_id, auto_approve=not human_approval)
         return {"run_id": started, "task_file": str(task), "human_approval": human_approval}
-
-    def start_refine(
-        self,
-        api: Any,
-        run_id: str,
-        spec: Any,
-        proposal: str,
-        human_approval: bool,
-        runs_dir: Path | None = None,
-        tasks_dir: Path | None = None,
-    ) -> dict[str, Any]:
-        """Refine scenario: the user's own design (plain text, never read as a path) evolves near itself in Step2."""
-        if not proposal.strip():
-            raise ValueError("方案内容不能为空")
-        task = self.write_task(run_id, spec, human_approval, runs_dir, tasks_dir)
-        started = api.start_refine(task, proposal, run_id=run_id, auto_approve=not human_approval)
-        return {"run_id": started, "task_file": str(task), "human_approval": human_approval}
-
-    def template_path(self, name: str, directory: Path) -> Path:
-        path = directory / f"{name}.yaml"
-        if not RUN_ID.match(name) or not path.is_file() or not path.resolve().is_relative_to(directory.resolve()):
-            raise ValueError(f"项目中没有研究约定 {name}")
-        return path
 
     def log_tail(self, run_id: str, max_bytes: int = 20000, runs_dir: Path | None = None) -> str:
         root = runs_dir or self.settings.runs_dir

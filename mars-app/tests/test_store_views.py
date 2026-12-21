@@ -72,27 +72,12 @@ def test_archive_http_routes_are_project_scoped(tmp_path, monkeypatch):
     client = TestClient(main.app, base_url='http://127.0.0.1')
     rows = client.get('/api/experiments', headers={'x-mars-project': projects[0]['id']})
     assert rows.status_code == 200 and rows.json()[0]['dataset'] == '80M'
-    eid = rows.json()[0]['id']
-    assert client.get(f'/api/experiments/{eid}', headers={'x-mars-project': projects[0]['id']}).status_code == 200
     assert client.get('/api/experiments', params={'limit': 0}).status_code == 400
-    assert client.get('/api/experiments/missing').status_code == 404
-    assert client.get('/api/archive/candidates').json()[0]['family'] == 'A'
     assert client.get('/api/health').json()['version']
     # The kernel projects legacy history in memory, without initializing the archive.
     assert core.load(CORE_ROOT).API_VERSION == 16
     assert not (roots[0] / 'runs/mars.db').exists()
     assert not (roots[1] / 'runs/mars.db').exists()
-    name = 'screen/80M/任意 图.svg'
-    put(roots[0] / 'runs/old/contract.yaml', 'title: old')
-    put(roots[0] / 'runs/old/step2/A/i1/plots' / name, '<svg xmlns="http://www.w3.org/2000/svg"/>')
-    response = client.get('/api/runs/old/plots/A/' + name, params={'iteration': 1})
-    assert response.status_code == 200 and 'image/svg+xml' in response.headers['content-type']
-    api = core.Scoped(core.load(CORE_ROOT), str(roots[0]))
-    eid = api.record_experiment(
-        {'ok': True, 'conditions': 'recorded', 'artifact_dir': 'runs/old/evaluations/one'}, source='verify'
-    )
-    put(roots[0] / 'runs/old/evaluations/one/data/manifest.json', '{"series": []}')
-    assert client.get(f'/api/experiments/{eid}/data/manifest.json').json() == {'series': []}
 
 
 def test_project_settings_keep_storage_and_data_version(tmp_path):

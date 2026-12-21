@@ -22,14 +22,8 @@ export interface ResearchContract {
   memory?: { quotas?: Record<string, number> };
 }
 export interface ContractReview { external_research: boolean; project_external_research: boolean; requested_external_research?: boolean; unrecognized_fields: string[] }
-export interface Insight { id: string; body: string; scope: string; evidence: string[]; status: 'valid' | 'pending_review' | 'refuted'; disabled: boolean | number; user_edited: boolean | number; conditions: string; source: string }
-export interface ContextCall { id: string; context_manifest: string; details: { tag?: string; family?: string; iteration?: number }; created: number }
 export type DirectorResult = { action: 'research'; args: ResearchContract } | { action: 'task' | 'figure' | 'answer' | 'onboard'; args: Record<string, unknown> };
 export type TaskState = 'running' | 'waiting_model' | 'awaiting_approval' | 'interrupted' | 'completed';
-export interface DoctorReport {
-  ok: boolean; checked_at: number; project_root: string | null;
-  checks: { name: string; label?: Label; ok: boolean; detail: string; fix: string; seconds: number }[];
-}
 export interface Task {
   title?: string; kind_label?: Label; duration_seconds?: number; result_summary?: string; error_message?: string;
   id: string; kind: string; state: TaskState; running: boolean; params: Record<string, unknown>;
@@ -38,14 +32,6 @@ export interface Task {
 }
 
 export type RunState = 'running' | 'finished' | 'waiting_approval' | 'stopped' | 'new';
-
-export interface EventItem {
-  index: number;
-  ts: string;
-  stage: string;
-  message: string;
-  [extra: string]: unknown;
-}
 
 export interface RunAlert {
   level: 'error' | 'warn' | 'info';
@@ -57,36 +43,13 @@ export interface RunAlert {
   params?: Record<string, string | number | null>;
 }
 
-export interface TechnicalPoint { title: string; id: string; round: string; description?: string; diagram?: string; route?: string; iterations: number; iteration?: number; conclusion?: string; status?: string }
-
 export interface RunSummary {
   draft?: boolean;
-  technical_points?: TechnicalPoint[];
-  frontier_view?: Candidate[];
-  goal_progress?: GoalProgress[]; result_summary?: string;
-  frontier?: Candidate[];
-  result_level?: 'expected' | 'acceptable' | 'not_reached';
-  controls?: { approval_timeout_hours?: number | null; families?: Record<string, boolean>; suggestions?: { kind: string; text: string }[] };
   id: string;
   title: string;
-  task_id: string;
   task_state?: TaskState;
-  task_error?: string | null;
   state: RunState;
-  kind: string;
-  alerts: RunAlert[];
-  phase: string;
-  pid: number | null;
-  step1_round: string | null;
   started: string | null;
-  last_event: { ts: string; stage: string; message: string } | null;
-  events: number;
-  has_report: boolean;
-  routes: { id: string; status: string; iterations: number }[];
-}
-
-export function studyHref(run: RunSummary) {
-  return (run.draft ? '#/research/new/' : '#/runs/') + encodeURIComponent(run.id);
 }
 
 /** Values per dataset name (any dataset the project declares). */
@@ -96,116 +59,7 @@ export type Pair = Record<string, number | null>;
 export interface MetricMeta { label?: string; unit?: string; better: 'lower' | 'higher' }
 export interface MetricsDecl { primary: string | null; fields: Record<string, MetricMeta> }
 
-/** A contract gate on a check's output, as the core judged it. */
-export interface CheckGate { check: string; field: string; max?: number; min?: number; stop?: boolean; values: unknown[]; ok: boolean }
 export interface Declaration { ready: boolean; metrics: MetricsDecl; checks: string[]; datasets: string[]; default_datasets?: string[]; external_research?: boolean; dataset_specs?: import('./projectSetup').Dataset[]; problems: string[]; columns?: Record<string, Label> }
-export interface CheckGates { all?: boolean | null; stop?: boolean | null; gates: CheckGate[] }
-
-/** One dataset at one stage (screen or verify): metrics, the baseline's, and how much worse (negative = better). */
-export interface StageEntry {
-  metrics?: Record<string, number> | null;
-  baseline_metrics?: Record<string, number> | null;
-  worse_by?: Record<string, number> | null;
-  primary?: string | null;
-  margin?: number | null;
-  passed?: boolean | null;
-  ok?: boolean;
-  error?: string | null;
-  gates?: Record<string, boolean> | null;
-}
-
-export interface IterationRow {
-  step_status?: Record<string, string>;
-  result_level?: 'expected' | 'acceptable' | 'not_reached';
-  iteration: number;
-  summary: string;
-  branch: string | null;
-  commit: string | null;
-  implemented: boolean | null;
-  stopped_at: string | null;
-  check_gates: CheckGates;
-  screen_gap: Pair;
-  screen_passed: boolean | null;
-  verify_passed: boolean | null;
-  verdict: string | null;
-  assessment: string;
-  decision_error: boolean;
-  next_change: string | null;
-  implementation: { ok: boolean | null; turns: number; files: string[] };
-  prequick: { passed: boolean | null; metrics: Record<string, number> | null; gates: { metric: string; min?: number; max?: number; value: number | null; ok: boolean }[] | null; error: string | null };
-  screen: Record<string, StageEntry>;
-  diagnostics?: { name?: string; question?: string; result?: Record<string, unknown>; error?: string }[];
-  verify: Record<string, StageEntry>;
-  plots: Record<string, string>;
-  parent_iteration: number | null;
-  base_commit: string | null;
-  datasets?: string[];
-}
-
-export interface IterationDiff {
-  base_commit: string | null;
-  commit: string | null;
-  files: { path: string; status: 'added' | 'modified' | 'deleted' | string; patch: string; truncated: boolean }[];
-}
-
-export interface CodingSummary {
-  turns: { turn: number; status: string; seconds: number | null; outcome: string; summary: string; violations: string[] | null; reverted?: string[] | null; denials?: unknown }[];
-  tools: Record<string, number>;
-  tool_errors: number;
-  permissions: { approved: number; denied: number };
-  files_touched: string[];
-  started: number | null;
-  ended: number | null;
-}
-
-export interface CoreJob {
-  title?: string;
-  kind: 'train' | 'codingagent' | string;
-  run_id: string;
-  route: string;
-  iteration: number | null;
-  stage: string | null;
-  dataset: string | null;
-  seed?: number | null;
-  baseline?: boolean;
-  started: number | string | null;
-  target: string | null;
-  progress: { step?: number | null; total?: number | null; epoch?: number | null } | null;
-}
-
-export interface Jobs {
-  tasks: Task[];
-  core: CoreJob[];
-  app: { kind: string; id: string; title: string; state: TaskState; run_id?: string; counts?: Record<string, number> }[];
-  core_error: string | null;
-  max_parallel: number;
-  usage: { input_tokens: number; output_tokens: number; cached_tokens: number; known_calls: number; unknown_calls: number };
-  recent: { run_id: string; title?: string; route: string; iteration: number; stage: string; passed: boolean; modified: number }[];
-}
-
-export interface Route {
-  step_status?: Record<string, string>;
-  recommended_iteration?: number | null;
-  id: string;
-  title: string;
-  status: string;
-  running_iteration: number | null;
-  best: { iteration: number; branch: string; score: number } | null;
-  iterations: IterationRow[];
-}
-
-export interface RankingItem {
-  review_disagreement?: boolean;
-  judge_scores?: number[];
-  id: string;
-  title: string;
-  score: number | string | null; // judges' mean, or a label such as "用户方案" for a refine proposal
-  precheck: string[];
-  duplicate_of: string | null;
-  one_sentence: string;
-  handed_off: boolean;
-  pretest?: Pretest | null;
-}
 
 export interface Pretest {
   status: string;
@@ -215,130 +69,6 @@ export interface Pretest {
   reason?: unknown;
 }
 
-export interface Step1Round {
-  paper_quota?: { minimum?: number; completed?: number; shortfall?: number };
-  partial_cards?: { source_id: string; title?: string; full_text?: boolean; verified?: boolean }[];
-  partial_proposals?: { proposal: { id: string; title: string; one_sentence?: string; mechanism_hypothesis?: string } }[];
-  proposal_exceptions?: ProposalException[];
-  round: string;
-  stages: { key: string; label: string; done: boolean; status?: string }[];
-  directions: { id: string; name: string; hypothesis: string }[];
-  cards: { total: number; verified: number };
-  ranking: RankingItem[];
-  handoff: string[];
-}
-
-export interface ResearchBudget { limits: Record<string, number>; used: Record<string, number | null>; exhausted: string[]; warning?: string[] }
-export interface RunEfficiency {
-  first_target_seconds: number | null; target_candidates: number; full_trainings: number | null;
-  full_trainings_per_target: number | null; gpu_idle_ratio: number | null;
-  model_calls_per_target: number | null; tokens_per_target: number | null;
-  round_waste?: { numerator: number; denominator: number; ratio: number | null };
-  duplicates?: { numerator: number; denominator: number; ratio: number | null };
-  time_composition?: Record<string, { seconds: number | null; wall_ratio: number | null }>;
-}
-export interface ProposalEvidence {
-  text: string; no_history?: string[];
-  rows?: { kind: string; sources: { object: string; revision: string; path: string }[] }[];
-}
-export interface RunDetail extends Omit<RunSummary, 'routes'> {
-  efficiency?: RunEfficiency;
-  pipeline?: { state: string; iteration: number; route: { id: string }; reason?: string }[];
-  block_ledger?: { name: string; cost_account: unknown; remaining: number; attempts: number; wins: number; success_rate: number; priority: number }[];
-  contract_review?: ContractReview;
-  budget_status?: ResearchBudget;
-  pending_node?: { id: string; kind: string; payload: Record<string, unknown> } | null;
-  approval_mode?: 'key' | 'step' | 'ai';
-  result_level?: 'expected' | 'acceptable' | 'not_reached';
-  frontier?: Candidate[];
-  closest?: Candidate[];
-  review_correlation?: { spearman: number | null; samples: number } | null;
-  controls?: { approval_timeout_hours?: number | null; families?: Record<string, boolean>; suggestions?: { kind: string; text: string }[] };
-  contract: Record<string, unknown>;
-  metrics: MetricsDecl;
-  step1: Step1Round[];
-  routes: Route[];
-  datasets: string[];
-  recommended?: { route: string; iteration: number } | null;
-  followups?: Followup[];
-  user_proposal: string | null;
-  implementation: (Omit<Implementation, 'turns'> & { turns?: unknown[] }) | null;
-}
-
-export interface Candidate {
-  display?: { label: string; label_en?: string; objectives: GoalProgress[]; constraints: { key: string; label: string; values: number[]; min?: number; max?: number }[] };
-  id: string; family: string; stage: string; card: string;
-  details: { feasible?: boolean; vector?: number[]; gates?: { metric?: string; check?: string; field?: string; values: number[]; min?: number; max?: number; max_worse?: number; acceptable?: number; relative?: boolean }[] };
-}
-
-export interface Followup {
-  kind: 'seeds' | 'search' | 'paired';
-  steps?: number;
-  figures?: { title: string; artifact_id: string }[];
-  files?: { title: string; artifact_id: string }[];
-  route: string;
-  iteration: number;
-  dataset?: string;
-  epochs?: number;
-  commit: string;
-  source: { file: string; sha256: string };
-  rows: { role?: string; seed?: number | string; dataset?: string; params?: Record<string, unknown>;
-          metrics: Record<string, number | null>; baseline_metrics?: Record<string, number | null> }[];
-}
-
-export interface ApprovalCandidate {
-  generation?: number; operation?: string; parent_proposals?: string[];
-  evidence_table?: ProposalEvidence;
-  forecast?: { status: string; reason?: string; prediction?: { start_probability: number; screen_probability: number; target_probability: number; delta_quantiles: number[]; dangerous_datasets: string[]; failure_mode: string } };
-  settlement?: Record<string, unknown>;
-  review_disagreement?: boolean;
-  reviewer_scores?: { reviewer: string; score: number; raw: unknown }[];
-  original?: unknown;
-  id: string;
-  title: string;
-  score: number | string | null;
-  judge_scores: number[];
-  precheck: string[];
-  duplicate_of: string | null;
-  one_sentence: string;
-  mechanism_hypothesis: string;
-  removed_or_shrunk: string;
-  added_capability: string;
-  resource_estimate: string;
-  constraints_argument: string;
-  history_relation: string;
-  falsification: string;
-  evidence: string[];
-  critiques: { fatal: number; major: number; minor: number; verdicts: string[] };
-  rebuttals: number;
-  proposal?: Record<string, unknown>;
-  critique_details?: unknown[];
-  rebuttal_details?: unknown[];
-  evidence_cards?: unknown[];
-  pretest?: Pretest | null;
-}
-
-export interface Approval {
-  proposal_exceptions?: ProposalException[];
-  enabled: boolean;
-  pending: boolean;
-  round?: string;
-  routes_budget?: number;
-  candidates?: ApprovalCandidate[];
-  default_selection?: string[];
-}
-
-export interface ProposalException {
-  id: string; proposal_id: string; status: string; reason: string; occurred_at: number; original: unknown;
-}
-
-export interface Template {
-  name: string;
-  title: string;
-  yaml: string;
-  human_approval: boolean;
-  contract: Record<string, unknown>;
-}
 
 export interface ProjectConfig {
   name: string;
@@ -357,12 +87,6 @@ export interface ProjectConfig {
   model_mode?: string;
 }
 
-/** Steps per epoch for each bound dataset, from the core's own data windowing. */
-export type EpochInfo = Record<string, { steps_per_epoch: number; epochs: number }>;
-
-/** A note left for a route; `answer` appears once a decision has read it. */
-export interface RouteNote { ts: string; text: string; answer?: { adopted: boolean; reason?: string; iteration?: number } }
-
 export interface Project {
   hidden_runs?: string[];
   run_names?: Record<string, string>;
@@ -379,168 +103,11 @@ export interface Artifact {
   route: string | null; iteration: number | null; step1_round?: string | null; source: string; path: string; relative_path: string;
   size: number | null; modified: number; extension: string; virtual: boolean; commit?: string;
 }
-export interface ArtifactPreview { format: 'image' | 'text' | 'markdown' | 'download' | 'diff' | 'mermaid' | 'structure' | 'pdf'; text?: string; truncated?: boolean; diff?: IterationDiff; preview_id?: string | null; preview_format?: 'pdf' | 'image' }
-export interface ProjectOverview {
-  stats: { runs: number; routes: number; iterations: number; sources: number; passed: number };
-  contract: Record<string, unknown>; datasets: string[];
-}
 
 let activeProject = 'current';
 export function setApiProject(id: string) { activeProject = id; }
 export function projectUrl(path: string): string {
   return `${path}${path.includes('?') ? '&' : '?'}project=${encodeURIComponent(activeProject)}`;
-}
-
-export interface SearchKey {
-  key: string;
-  type?: 'float' | 'int' | 'str' | 'bool' | 'categorical';
-  low?: number;
-  high?: number;
-  log?: boolean;
-  choices?: unknown[];
-  declared: boolean;
-}
-
-export interface HpoCandidate {
-  run_title?: string; label?: Label;
-  run_id: string;
-  route: string;
-  iteration: number;
-  dir: string;
-  change: string;
-  stopped_at: string | null;
-  screen: Record<string, number | null>;
-}
-
-export interface HpoMeta {
-  default_datasets?: string[];
-  search_space: { datasets: string[]; keys: SearchKey[]; metrics: MetricsDecl };
-  baseline_dir: string;
-  max_parallel: number;
-  max_trials: number;
-  candidates: HpoCandidate[];
-}
-
-export type HpoParam =
-  | { key: string; mode: 'range'; low: number | string; high: number | string; log: boolean; type?: string }
-  | { key: string; mode: 'choices'; choices: unknown[]; type?: string };
-
-export interface HpoSpec {
-  environment?: ExecutionEnvironment;
-  title: string;
-  target: { kind: 'baseline' | 'candidate'; dir: string; label: string };
-  datasets: string[];
-  steps: number;
-  seed: number;
-  n_trials: number;
-  parallel: number;
-  params: HpoParam[];
-  metric?: string;
-  direction?: 'minimize' | 'maximize';
-  created?: string;
-}
-
-export interface EvalSummary {
-  ok: boolean;
-  metrics: Record<string, number> | null;
-  elapsed_seconds: number | null;
-  executed_on: string | null;
-  error: string | null;
-}
-
-export interface HpoTrial {
-  number: number;
-  state: 'complete' | 'fail' | 'running' | 'interrupted' | 'waiting' | 'pruned';
-  value: number | null;
-  params: Record<string, unknown>;
-  datasets: Record<string, EvalSummary>;
-  error: string | null;
-  started: string | null;
-  seconds: number | null;
-}
-
-export type HpoState = TaskState;
-
-export interface HpoSummary {
-  id: string;
-  spec: HpoSpec;
-  state: HpoState;
-  counts: { complete: number; fail: number; running: number; interrupted: number };
-  best: HpoTrial | null;
-  best_gain: number | null;
-}
-
-export interface HpoDetail extends HpoSummary {
-  error?: string | null;
-  running: boolean;
-  stopping: boolean;
-  reference: { datasets?: Record<string, EvalSummary>; value?: number | null; error?: string } | null;
-  trials: HpoTrial[];
-}
-
-export interface VerifyEval extends EvalSummary {
-  run_dir?: string | null;
-  plots?: string[] | null;
-  info?: Record<string, unknown> | null;
-}
-
-export interface Implementation {
-  ok: boolean;
-  candidate_dir: string | null;
-  branch: string | null;
-  commit: string | null;
-  changed_files: string[] | null;
-  violations: string[] | null;
-  checks: Record<string, Record<string, unknown>> | null;
-  measure_checks: Record<string, Record<string, unknown>> | null;
-  gates: CheckGates | null;
-  turns: { turn: number; status: string; seconds: number | null; violations: string[] | null; reverted: string[] | null; error: string | null }[];
-  summary: string;
-}
-
-export interface VerifyMetric { candidate: number | null; baseline: number | null; worse_by: number | null; max_worse: number | null; ok: boolean | null }
-
-export interface VerifyComparisonRow {
-  metrics: Record<string, VerifyMetric>;
-  plots: { candidate: string[]; baseline: string[] };
-}
-
-export type VerifyStage = 'implementing' | 'evaluating' | 'done' | 'failed' | 'interrupted';
-
-export interface VerifySummary {
-  id: string;
-  title: string;
-  run_id: string;
-  stage: VerifyStage;
-  state: TaskState;
-  result_level?: string | null;
-  running: boolean;
-  datasets: string[];
-  steps: number;
-  created: string;
-  error: string | null;
-  all_ok: boolean | null;
-}
-
-export interface VerifyDetail extends VerifySummary {
-  environment?: ExecutionEnvironment | null;
-  spec: string;
-  parent: string;
-  seed: number;
-  task: string;
-  implementation: Implementation | null;
-  results: Record<string, { baseline?: VerifyEval; candidate?: VerifyEval }>;
-  targets: { gates?: { metric: string; max_worse?: number }[]; checks?: Omit<CheckGate, 'values' | 'ok'>[] };
-  metrics?: MetricsDecl;
-  comparison: { metrics: MetricsDecl; datasets: Record<string, VerifyComparisonRow>; check_gates: CheckGates | Record<string, never>; all_ok: boolean | null; full_budget: boolean; error?: string | null };
-}
-
-export interface VerifyMeta {
-  default_datasets?: string[];
-  templates: { name: string; title: string }[];
-  datasets: string[];
-  max_parallel: number;
-  parents: { branch: string; label: Label; run_title?: string; change: string; run_id?: string; route?: string; iteration?: number }[];
 }
 
 export interface ModelProvider {
@@ -707,16 +274,6 @@ export async function openStartedRun(id: string): Promise<void> {
   window.location.hash = `#/runs/${encodeURIComponent(id)}`;
 }
 
-export interface Skill {
-  id: string;
-  name: string;
-  description: string;
-  text: string;
-  source: string;
-  kind: 'skill';
-  enabled: boolean;
-}
-
 export interface DiscussionState {
   minutes_format?: string;
   transcript_digest?: string;
@@ -735,44 +292,14 @@ export const api = {
   discussionRead: (id: string) => request<DiscussionState>(`/api/discussions/${encodeURIComponent(id)}`),
   draftMinutes: (id: string) => post<DiscussionState>(`/api/discussions/${encodeURIComponent(id)}/minutes`),
   confirmMinutes: (id: string, minutes: Record<string, unknown[]>, sections: string[]) => post<DiscussionState>(`/api/discussions/${encodeURIComponent(id)}/confirm`, { minutes, sections }),
-  skills: () => request<Skill[]>('/api/skills'),
-  setSkillEnabled: (name: string, enabled: boolean) => put<Skill[]>('/api/skills', { name, enabled }),
   ask: (text: string, context: Record<string, unknown>) => post<DirectorResult>('/api/ask', { text, context }),
   confirmResearch: (name: string, contract: ResearchContract, environment: ExecutionEnvironment) => post<{ path: string; run_id?: string }>('/api/director/confirm', { name, contract, start: true, environment }),
-  insights: () => request<Insight[]>('/api/insights'),
-  editInsight: (id: string, changes: Partial<Insight>) => put<Insight>(`/api/insights/${encodeURIComponent(id)}`, changes),
-  insightEvidence: (id: string) => request<Record<string, unknown>[]>(`/api/insights/${encodeURIComponent(id)}/evidence`),
-  contextCalls: () => request<ContextCall[]>('/api/archive/calls?limit=10000'),
-  callContext: (id: string) => request<Record<string, unknown>>(`/api/calls/${encodeURIComponent(id)}/context`),
-  executionSandbox: () => request<boolean>('/api/execution-sandbox'),
-  setExecutionSandbox: (enabled: boolean) => put<boolean>('/api/execution-sandbox', { enabled }),
-  jobSettings: () => request<{ auto_resume: boolean }>('/api/job-settings'),
-  doctorReport: () => request<DoctorReport | null>('/api/doctor'),
-  doctorRun: () => post<DoctorReport>('/api/doctor'),
-  saveJobSettings: (auto_resume: boolean) => put<{ auto_resume: boolean }>('/api/job-settings', { auto_resume }),
   resumeJob: (id: string) => post<Task>(`/api/jobs/${encodeURIComponent(id)}/resume`),
   executionEnvironments: () => request<{ options: ExecutionOption[] }>('/api/execution-environments'),
   health: () => request<{ core_root: string; core_found: boolean; api_version: number | null; version?: string; error: string | null }>('/api/health'),
-  saveStudyDraft: (id: string) => put<RunSummary>(`/api/study-drafts/${encodeURIComponent(id)}`, {}),
-  runs: (includeDrafts = false) => request<RunSummary[]>(includeDrafts ? '/api/runs?include_drafts=true' : '/api/runs'),
-  run: (id: string) => request<RunDetail>(`/api/runs/${encodeURIComponent(id)}?include_efficiency=false`),
-  stageOutput: (id: string, round: string, stage: string) => request<unknown>(`/api/research/${encodeURIComponent(id)}/${round}/${stage}`),
-  events: (id: string) => request<EventItem[]>(`/api/runs/${encodeURIComponent(id)}/events`),
-  record: (id: string, route: string, k: number) =>
-    request<Record<string, unknown>>(`/api/runs/${encodeURIComponent(id)}/routes/${encodeURIComponent(route)}/iterations/${k}`),
-  report: (id: string) => request<string>(`/api/runs/${encodeURIComponent(id)}/report`),
-  log: (id: string) => request<string>(`/api/runs/${encodeURIComponent(id)}/log`),
-  approval: (id: string) => request<Approval>(`/api/runs/${encodeURIComponent(id)}/approval`),
-  templates: () => request<Template[]>('/api/templates'),
+  runs: () => request<RunSummary[]>('/api/runs'),
+  run: (id: string) => request<unknown>(`/api/runs/${encodeURIComponent(id)}?include_efficiency=false`),
   declaration: () => request<Declaration>('/api/declaration'),
-  approve: (id: string, approve: string[]) => post<{ run_id: string }>(`/api/runs/${encodeURIComponent(id)}/approval`, { approve }),
-  approveNode: (id: string, approval_id: string, approve = true) => post(`/api/runs/${encodeURIComponent(id)}/approval`, { approve, approval_id }),
-  researchControl: (id: string, control: Record<string, unknown>) => post(`/api/runs/${encodeURIComponent(id)}/control`, control),
-  start: (run_id: string, contract_yaml: string, human_approval: boolean) =>
-    post<{ run_id: string }>('/api/runs', { run_id, contract_yaml, human_approval }),
-  resume: (id: string) => post<{ run_id: string }>(`/api/runs/${encodeURIComponent(id)}/resume`),
-  stop: (id: string) => post<{ run_id: string }>(`/api/runs/${encodeURIComponent(id)}/stop`),
-  streamUrl: (id: string) => projectUrl(`/api/runs/${encodeURIComponent(id)}/stream`),
   models: () => request<ModelsView>('/api/models'),
   modelsSave: (body: { providers: Record<string, ModelProvider>; roles: Record<string, Record<string, unknown>>; fallbacks: Record<string, string>; retry_window_minutes: number }) =>
     put<ModelsView>('/api/models', body),
@@ -780,35 +307,7 @@ export const api = {
     put<{ env_file: string; warning: string | null; keys: ModelsView['keys'] }>('/api/models/keys', { name, value }),
   modelsCheck: (role: string, skip_thinking: boolean, full = false) => post<{ id: string }>('/api/models/check', { role, skip_thinking, full }),
   modelsCheckStatus: (id: string) => request<ModelCheck>(`/api/models/check/${encodeURIComponent(id)}`),
-  diff: (id: string, route: string, k: number) =>
-    request<IterationDiff>(`/api/runs/${encodeURIComponent(id)}/routes/${encodeURIComponent(route)}/iterations/${k}/diff`),
-  coding: (id: string, route: string, k: number) =>
-    request<CodingSummary>(`/api/runs/${encodeURIComponent(id)}/routes/${encodeURIComponent(route)}/iterations/${k}/coding`),
-  runPlotUrl: (id: string, route: string, name: string, k?: number) =>
-    projectUrl(`/api/runs/${encodeURIComponent(id)}/plots/${encodeURIComponent(route)}/${encodeURIComponent(name)}${k === undefined ? '' : `?iteration=${k}`}`),
-  evolution: (id: string, route: string | null, iteration: number | null = null) =>
-    request<import('./components/EvolutionStory').EvolutionData>(`/api/runs/${encodeURIComponent(id)}/evolution${route ? `?route=${encodeURIComponent(route)}${iteration ? `&iteration=${iteration}` : ''}` : ''}`),
-  step1Story: (id: string, round: string) =>
-    request<import('./components/EvolutionStory').Step1Story | null>(`/api/runs/${encodeURIComponent(id)}/step1/${encodeURIComponent(round)}/story`),
-  notes: (id: string, route: string) => request<RouteNote[]>(`/api/runs/${encodeURIComponent(id)}/routes/${encodeURIComponent(route)}/notes`),
-  addNote: (id: string, route: string, text: string) =>
-    post<RouteNote[]>(`/api/runs/${encodeURIComponent(id)}/routes/${encodeURIComponent(route)}/notes`, { text }),
-  jobs: (remote = false) => request<Jobs>(`/api/jobs${remote ? '?remote_progress=true' : ''}`),
-  plotUrl: (path: string) => projectUrl(`/api/plot?path=${encodeURIComponent(path)}`),
-  exportUrl: (id: string, format: 'md' | 'docx' | 'pptx' | 'xlsx') => projectUrl(`/api/runs/${encodeURIComponent(id)}/export/${format}`),
-  verifyMeta: () => request<VerifyMeta>('/api/verify/meta'),
-  verifyList: () => request<VerifySummary[]>('/api/verify'),
-  verify: (id: string) => request<VerifyDetail>(`/api/verify/${encodeURIComponent(id)}`),
-  verifyCreate: (body: { title: string; template: string; spec: string; datasets: string[]; steps: number; seed: number; parent: string; environment?: ExecutionEnvironment }) =>
-    post<{ id: string }>('/api/verify', body),
-  verifyControl: (id: string, action: 'stop' | 'resume') => post<{ id: string }>(`/api/verify/${encodeURIComponent(id)}/${action}`),
-  refine: (run_id: string, contract_yaml: string, proposal: string, human_approval: boolean) =>
-    post<{ run_id: string }>('/api/refine', { run_id, contract_yaml, proposal, human_approval }),
-  hpoMeta: () => request<HpoMeta>('/api/hpo/meta'),
-  hpoList: () => request<HpoSummary[]>('/api/hpo'),
-  hpo: (id: string) => request<HpoDetail>(`/api/hpo/${encodeURIComponent(id)}`),
-  hpoCreate: (spec: HpoSpec) => post<{ id: string }>('/api/hpo', { spec }),
-  hpoControl: (id: string, action: 'stop' | 'resume') => post<{ id: string }>(`/api/hpo/${encodeURIComponent(id)}/${action}`),
+  jobs: () => request<{ tasks: Task[] }>('/api/jobs'),
   projects: () => request<{ projects: Project[]; default_parent: string }>('/api/projects'),
   createProject: (path: string, config: ProjectConfig) => post<Project>('/api/projects', { path, config }),
   codeIn: (id: string) => post<Project>(`/api/projects/${encodeURIComponent(id)}/code-in`),
@@ -820,19 +319,7 @@ export const api = {
       method: 'DELETE', headers: { 'Content-Type': 'application/json', 'X-Mars-Project': 'none' },
       body: JSON.stringify({ path: project.path, mode }),
     }),
-  renameItem: (project: Project, name: string, run?: string) =>
-    request<{name: string}>(`/api/projects/${encodeURIComponent(project.id)}${run ? '/runs/' + encodeURIComponent(run) : ''}/name`, {
-      method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Mars-Project': 'none' },
-      body: JSON.stringify({ path: project.path, name }),
-    }),
-  restoreRun: (project: Project, run: string) =>
-    request(`/api/projects/${encodeURIComponent(project.id)}/hidden-runs/${encodeURIComponent(run)}`, {
-      method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Mars-Project': 'none' },
-      body: JSON.stringify({ path: project.path }),
-    }),
   saveProject: (id: string, config: ProjectConfig) => put<Project>(`/api/projects/${encodeURIComponent(id)}`, config),
-  stepsPerEpoch: (candidate_dir: string | null, overrides: Record<string, unknown> | null) =>
-    post<EpochInfo>('/api/steps-per-epoch', { candidate_dir, overrides }),
   moveProject: (id: string, path: string) => put<Project>(`/api/projects/${encodeURIComponent(id)}/location`, { path, config: {} }),
   relocateProject: (id: string, path: string) => put<Project>(`/api/projects/${encodeURIComponent(id)}/relocate`, { path }),
   projectPreflight: (path: string, config: ProjectConfig) => post<{ checks: PreflightCheck[] }>('/api/projects/preflight', { path, config }),
@@ -841,13 +328,6 @@ export const api = {
   remoteDirectory: (name: string, path: string) => post<{ path: string; entries: { name: string; size: number; is_dir: boolean }[]; truncated: boolean }>('/api/projects/remote-directory', { name, path }),
   makeFolder: (parent: string, name: string) => post<{ path: string }>('/api/filesystem/folder', { parent, name }),
   folders: (path = '', files = false) => request<FolderEntries>(`/api/filesystem?path=${encodeURIComponent(path)}&files=${files}`),
-  overview: () => request<ProjectOverview>('/api/project/overview'),
   artifacts: () => request<Artifact[]>('/api/artifacts'),
-  artifactPreview: (id: string) => request<ArtifactPreview>(`/api/artifacts/${encodeURIComponent(id)}/preview`),
   artifactUrl: (id: string, download = false) => projectUrl(`/api/artifacts/${encodeURIComponent(id)}/file${download ? '?download=true' : ''}`),
-  artifactReveal: (id: string) => post<{ opened: boolean }>(`/api/artifacts/${encodeURIComponent(id)}/reveal`),
-  checkContract: (body: { yaml?: string; contract?: Record<string, unknown>; environment?: ExecutionEnvironment }) => post<{ contract: Record<string, unknown>; yaml: string; errors: string[]; review?: ContractReview }>('/api/contracts/check', body),
-  saveContract: (pid: string, run_id: string, contract_yaml: string, human_approval: boolean) => post<{ path: string; saved: boolean }>(`/api/projects/${encodeURIComponent(pid)}/contracts`, { run_id, contract_yaml, human_approval }),
-  proposals: (id: string, round: string) => request<Approval>(`/api/runs/${encodeURIComponent(id)}/proposals/${encodeURIComponent(round)}`),
-  stopRoute: (id: string, route: string) => post<{ requested: boolean }>(`/api/runs/${encodeURIComponent(id)}/routes/${encodeURIComponent(route)}/stop`, {}),
 };

@@ -80,23 +80,3 @@ def test_launcher_validates_configuration_fields_and_training_budget():
     assert any(
         'training_steps' in problem for problem in validate_contract({**contract, 'budget': {'training_steps': -1}})
     )
-
-
-def test_story_preserves_measured_ranking_and_pretest_evidence(tmp_path):
-    from mars_app.evolution import step1_story
-
-    run = tmp_path / 'runs/story'
-    folder = run / 'step1/r0'
-    folder.mkdir(parents=True)
-    (folder / 'debate.json').write_text(json.dumps([{'proposal': {'id': pid, 'title': pid}} for pid in ('B', 'A')]))
-    (folder / 'ranking.json').write_text(
-        json.dumps(
-            [
-                {'id': 'A', 'score': 0, 'pretest': {'status': 'passed', 'passed': True}},
-                {'id': 'B', 'score': 10, 'pretest': {'status': 'failed', 'passed': False}},
-            ]
-        )
-    )
-    story = step1_story(run, 'r0')
-    assert {row['id']: row['rank'] for row in story['proposals']} == {'A': 0, 'B': 1}
-    assert next(row for row in story['proposals'] if row['id'] == 'B')['pretest']['passed'] is False

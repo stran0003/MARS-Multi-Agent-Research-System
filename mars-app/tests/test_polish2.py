@@ -4,7 +4,7 @@ from pathlib import Path
 
 from mars import activity
 from mars_app import onboarding_routes
-from test_figures import archive
+from test_charts import archive
 
 
 def test_activity_http_stream_fields_preserve_original_model_output_and_specific_objects(archive):

@@ -27,23 +27,24 @@ roles:
     model: GLM-V5.2
     max_tokens: 48000
     timeout: 1800
-    idle_timeout: 240
+    idle_timeout: 600
     stream: auto
     concurrency: 2
   fast:
     provider: fast
     model: model1
-    max_tokens: 8000
-    timeout: 900
-    idle_timeout: 240
+    max_tokens: 32768
+    timeout: 1800
+    idle_timeout: 600
     stream: auto
     concurrency: 2
   coder:
     provider: coder
     model: GLM-V5.2
-    max_tokens: 16000
-    timeout: 900
+    max_tokens: 32768
+    timeout: 1800
+    idle_timeout: 600
     stream: auto
     concurrency: 2
 fallbacks: {}
-retry_window_minutes: 30
+retry_window_minutes: 60

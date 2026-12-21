@@ -948,17 +948,29 @@ class LLM:
         params = params.copy()
         if tag.startswith(("step1.", "onboarding.", "director.")):
             stage = tag.split(".")[1].split(":")[0]
-            limit = {"propose": 6144, "analyze": 4096, "design": 4096, "evaluate": 6144}.get(stage, 2048)
+            limit = {
+                "propose": 16384,
+                "evaluate": 16384,
+                "analyze": 12288,
+                "design": 12288,
+                "critique": 12288,
+                "judge": 12288,
+                "card": 12288,
+                "screen": 12288,
+                "predict": 12288,
+            }.get(stage, 8192)
             if tag.startswith('director.'):
                 # A reply to the user: a contract draft or a table, plus the reasoning of models that always think,
-                # does not fit the short stage default and came back cut off with nothing to show.
-                limit = 6144
+                # does not fit a tight stage cap and came back cut off with nothing to show.
+                limit = 16384
             if stage == 'revise':
                 # The structured caller sizes revisions from the actual proposal and model capability.
                 limit = self.revision_limit(role, messages)
             if self.profile(role)['tier'] == 'weak':
                 if stage != 'revise':
-                    limit = min(limit, 3072)
+                    limit = min(limit, 4096)
+            if self.always_thinking(role):
+                limit = max(limit, self.output_capacity(role))
             if tag.endswith(':repair') and params.get('max_tokens'):
                 # A structured repair sizes its own retry. Reapplying the first-turn cap can truncate it again.
                 limit = self.output_capacity(role)

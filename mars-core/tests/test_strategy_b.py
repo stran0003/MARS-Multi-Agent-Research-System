@@ -490,9 +490,10 @@ def test_reviewer_disagreement_keeps_individual_criteria_without_affecting_order
 
 
 def test_director_replies_get_room_for_a_contract_and_reasoning(run):
-    assert run.llm._call_params('strong', 'director.ask', {})['max_tokens'] == 6144
-    assert run.llm._call_params('strong', 'director.retry', {'max_tokens': 48000})['max_tokens'] == 6144
-    assert run.llm._call_params('strong', 'step1.sources', {})['max_tokens'] == 2048
+    assert run.llm._call_params('strong', 'director.ask', {})['max_tokens'] == 16384
+    assert run.llm._call_params('strong', 'director.retry', {'max_tokens': 48000})['max_tokens'] == 16384
+    assert run.llm._call_params('strong', 'step1.sources', {})['max_tokens'] == 8192
+    assert run.llm._call_params('strong', 'step1.critique.reviewer', {})['max_tokens'] == 12288
 
 
 def test_revision_output_budget_uses_model_capacity_and_input_size(run):
@@ -506,10 +507,10 @@ def test_revision_output_budget_uses_model_capacity_and_input_size(run):
 
 def test_proposal_repair_can_grow_past_first_turn_cap(run):
     llm = run.llm
-    assert llm._call_params('strong', 'step1.propose', {'max_tokens': 8192})['max_tokens'] == 6144
-    assert llm._call_params('strong', 'step1.propose:repair', {'max_tokens': 8192})['max_tokens'] == 8192
-    llm.roles['strong']['max_output_tokens'] = 7000
-    assert llm._call_params('strong', 'step1.propose:repair', {'max_tokens': 8192})['max_tokens'] == 7000
+    assert llm._call_params('strong', 'step1.propose', {'max_tokens': 24000})['max_tokens'] == 16384
+    assert llm._call_params('strong', 'step1.propose:repair', {'max_tokens': 24000})['max_tokens'] == 24000
+    llm.roles['strong']['max_output_tokens'] = 20000
+    assert llm._call_params('strong', 'step1.propose:repair', {'max_tokens': 24000})['max_tokens'] == 20000
 
 
 def test_discarded_raw_output_is_saved_beside_proposals(run, monkeypatch):

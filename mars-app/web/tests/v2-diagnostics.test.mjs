@@ -8,6 +8,50 @@ const t = zh => zh;
 const text = node => typeof node === 'string' ? node : node.children.map(text).join('');
 const button = (app, label) => app.root.findAllByType('button').find(node => text(node) === label);
 
+test('study deletion is protected, tied to the displayed run, and requires a second click', async () => {
+  const calls = [];
+  let view, deleted = 0, refreshed = 0;
+  const workbenchApi = harness({realReact: true, transport: async (path, options) => {
+    calls.push([options.method, path, options.body]);
+    if (calls.length === 1) return Response.json({data: {detail: '该研究正在运行中'}}, {status: 409});
+    return Response.json({data: {project_id: 'p', run_id: 'b', deleted: true}});
+  }}).load('workbench/api.ts');
+  const { ToolPanel } = harness({realReact: true, workbenchApi}).load('workbench/ToolPanel.tsx');
+  const panel = (state, extra = {}) => el(ToolPanel, {
+    pid: 'p', rid: 'a', tool: 'control', run: {state, title: 'Study'}, readOnly: false, t,
+    navigate: next => { view = next; }, onDeleted: () => deleted++, refresh: () => refreshed++, ...extra,
+  });
+  let app;
+  act(() => { app = create(panel('completed', {readOnly: true})); });
+  assert.equal(button(app, '删除研究'), undefined);
+  act(() => app.update(panel('running')));
+  assert.ok(button(app, '删除研究').props.disabled);
+  assert.match(text(app.root), /请先暂停并中断运行后再删除/);
+  for (const state of ['paused', 'failed', 'completed', 'awaiting_approval']) {
+    act(() => app.update(panel(state)));
+    assert.equal(button(app, '删除研究').props.disabled, false);
+  }
+  await act(async () => button(app, '删除研究').props.onClick());
+  assert.match(text(app.root.findByProps({role: 'alert'})), /将永久删除本次研究记录与中间产物，不会影响项目源码与数据集，删除后不可恢复/);
+  act(() => button(app, '取消').props.onClick());
+  assert.equal(button(app, '确认删除研究'), undefined);
+  await act(async () => button(app, '删除研究').props.onClick());
+  act(() => app.update(panel('awaiting_approval', {rid: 'b'})));
+  assert.equal(button(app, '确认删除研究'), undefined);
+  await act(async () => button(app, '删除研究').props.onClick());
+  assert.equal(calls.length, 0);
+  await act(async () => button(app, '确认删除研究').props.onClick());
+  assert.match(text(app.root), /该研究正在运行中/);
+  assert.deepEqual([view, deleted, refreshed], [undefined, 0, 1]);
+  act(() => app.update(panel('completed', {rid: 'b', t: (_, en) => en})));
+  await act(async () => button(app, 'Delete study').props.onClick());
+  assert.match(text(app.root), /cannot be undone/);
+  await act(async () => button(app, 'Confirm deletion').props.onClick());
+  assert.deepEqual(calls, Array(2).fill(['DELETE', '/v1/projects/p/runs/b', undefined]));
+  assert.deepEqual([view, deleted, refreshed], ['system', 1, 1]);
+  act(() => app.unmount());
+});
+
 test('a failed view reports both stacks, supports retry and recovers on navigation', async ctx => {
   const copied = [];
   const h = harness({realReact: true, clipboard: {writeText: async value => copied.push(value)}});

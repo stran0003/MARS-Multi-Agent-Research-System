@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { usePrefs } from '../prefs';
-import { projectPath, projectsPath, runPath, useQuery } from './api';
+import { projectsPath, runPath, useQuery } from './api';
+import { save, stored, useStudies } from './selection';
 import { navigation, type Project, type RunSummary, type ViewId, type ViewProps } from './types';
 import { MainNav } from './MainNav';
 import { RunNotice } from './RunNotice';
@@ -19,12 +20,6 @@ const views = {
   memory: lazy(() => import('./views/MemoryView')),
 };
 
-function stored(key: string) {
-  try { return JSON.parse(localStorage.getItem(key) || 'null') as string | null; } catch { return null; }
-}
-function save(key: string, value: string) {
-  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* private session */ }
-}
 function currentView() {
   return navigation.find(([id]) => location.hash === '#/' + id)?.[0] ?? 'system';
 }
@@ -44,14 +39,10 @@ function Workspace() {
   const [version, update] = useState(0);
   const refresh = useCallback(() => update(x => x + 1), []);
   const [projectId, chooseProject] = useState(() => stored('mars.project'));
-  const [runId, chooseRun] = useState<string | null>(null);
   const projects = useQuery<Project[]>(projectsPath);
   const project = projects.data?.find(p => p.project_id === projectId) ?? projects.data?.[0];
   const pid = project?.project_id ?? '';
-  const runs = useQuery<RunSummary[]>(pid ? projectPath(pid) + '/runs' : '', version);
-  const pref = runId ?? stored('mars.study.' + pid);
-  const selected = runs.data?.find(r => r.ref.run_id === pref) ?? runs.data?.[0];
-  const rid = selected?.ref.run_id ?? '';
+  const {runs, selected, rid, chooseRun, onDeleted} = useStudies(pid, version);
   const summary = useQuery<RunSummary>(rid ? runPath(pid, rid) : '', version);
   const run = summary.data ?? selected ?? null;
   const [status, tone] = stateLabel(run?.state ?? '', t);
@@ -67,9 +58,8 @@ function Workspace() {
   }, []);
   function open(pid: string, rid?: string) {
     chooseProject(pid);
-    chooseRun(rid ?? null);
+    chooseRun(pid, rid);
     if (pid) save('mars.project', pid);
-    if (rid) save('mars.study.' + pid, rid);
     navigate('system', view === 'system' ? target : undefined);
   }
 
@@ -188,7 +178,8 @@ function Workspace() {
     </div>
     {tool && <Drawer key={tool} title={toolTitle} close={close} t={t} wide={['projects','new','models','reports','configure'].includes(tool)}>
       <ViewErrorBoundary resetKey={resetKey} viewName={viewName + ' · ' + toolTitle} t={t}>
-        <ToolPanel {...props} tool={tool} setTool={setTool} project={project} open={(id, study) => { projects.refresh(); refresh(); open(id, study); }} />
+        <ToolPanel {...props} tool={tool} setTool={setTool} project={project} onDeleted={onDeleted}
+          open={(id, study) => { projects.refresh(); refresh(); open(id, study); }} />
       </ViewErrorBoundary>
     </Drawer>}
   </div>;

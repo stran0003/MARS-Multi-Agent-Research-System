@@ -109,6 +109,8 @@ body:has(dialog[open]) { overflow: hidden; }
 .wb-stack label { display: grid; gap: 6px; }
 .wb-stack label:has(input[type=checkbox]) { display: flex; gap: 7px; align-items: center; }
 .wb-stack section { display: grid; gap: 8px; }
+.wb-delete { border-top: 1px solid var(--border); padding-top: 18px; }
+.wb-delete .btn.rose:hover:enabled { color: var(--rose); background: var(--rose-bg); border-color: currentColor; }
 .wb-option { display: flex; align-items: center; text-align: left; gap: 12px; border-bottom: 1px solid var(--border); padding: 15px 3px; }
 .wb-option svg:last-child { margin-left: auto; }
 .wb-option:hover { color: var(--blue); }

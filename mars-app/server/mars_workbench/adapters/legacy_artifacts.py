@@ -119,6 +119,10 @@ class LegacyArtifacts:
     def pending(self) -> dict | None:
         return obj(self.reader.load("pending.json")) or None
 
+    def running(self, status: dict) -> bool:
+        # A pending approval can mask a live worker in the displayed summary.
+        return bool(status.get("running")) or _run_state(self.reader, status)[0] == "running"
+
     def summary(self, status: dict) -> RunSummary:
         contract = self.reader.config("contract.yaml")
         metric, direction = _metric(self.reader, contract)

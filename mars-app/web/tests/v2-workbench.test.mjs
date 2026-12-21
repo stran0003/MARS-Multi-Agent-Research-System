@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { act, create } from 'react-test-renderer';
 import { harness, nodes } from './renderHarness.mjs';
 
 const t = (zh) => zh;
@@ -12,6 +14,38 @@ const { navigation } = h.load('workbench/types.ts');
 const { MainNav } = h.load('workbench/MainNav.tsx');
 const { RunNotice } = h.load('workbench/RunNotice.tsx');
 const { decision, citedBy, pendingChoices, excerpt } = h.load('workbench/views/evidence.ts');
+
+test('deleting the selected study reloads the project, falls back and clears the last preference', async () => {
+  const localValues = {'mars.study.p': '"b"', 'mars.study.other': '"b"'};
+  let studies = ['a', 'b'];
+  const reads = [];
+  const workbenchApi = harness({realReact: true, transport: async path => {
+    reads.push(path);
+    return Response.json({data: studies.map(run_id => ({ref: {project_id: 'p', run_id}}))});
+  }}).load('workbench/api.ts');
+  const {useStudies} = harness({realReact: true, workbenchApi, localValues}).load('workbench/selection.ts');
+  let app, selection;
+  function Component() {
+    selection = useStudies('p', 0);
+    return null;
+  }
+  await act(async () => { app = create(createElement(Component)); });
+  assert.equal(selection.rid, 'b');
+  studies = ['a'];
+  await act(async () => selection.onDeleted());
+  assert.equal(selection.rid, 'a');
+  assert.equal(localValues['mars.study.p'], undefined);
+  act(() => selection.chooseRun('p', 'a'));
+  assert.equal(localValues['mars.study.p'], '"a"');
+  studies = [];
+  await act(async () => selection.onDeleted());
+  assert.equal(selection.rid, '');
+  assert.equal(selection.selected, undefined);
+  assert.equal(localValues['mars.study.p'], undefined);
+  assert.equal(localValues['mars.study.other'], '"b"');
+  assert.deepEqual(reads, Array(3).fill('/v1/projects/p/runs'));
+  act(() => app.unmount());
+});
 
 test('one navigation with exactly six generic views and no project-specific code', () => {
   const base = 'src/workbench';

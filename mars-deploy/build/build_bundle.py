@@ -40,6 +40,9 @@ CODE = DEPLOY.parent
 PY_RELEASE, PY_VERSION, NODE, CODINGAGENT = "20251014", "3.13.9", "22.23.2", "3.14.5"
 PBS = f"https://github.com/astral-sh/python-build-standalone/releases/download/{PY_RELEASE}/"
 CODINGAGENT_CDN = f"https://cdn-zcode.z.ai/zcode/electron/releases/{CODINGAGENT}/"
+TIKTOKEN_CL100K_URL = "https://openaipublic.blob.core.windows.net/encodings/cl100k_base.tiktoken"
+TIKTOKEN_CL100K_KEY = hashlib.sha1(TIKTOKEN_CL100K_URL.encode()).hexdigest()
+TIKTOKEN_CL100K_SHA256 = "223921b76ee99bde995b7ff738513eef100fb51d18c93597a113bcffe865b2a7"
 MINGIT = (
     "https://github.com/git-for-windows/git/releases/download/v2.55.0.windows.5/MinGit-2.55.0.5-64-bit.zip",
     "56d7b226b7693196cfc71fef26568f536c4a021ab6c37ff2db4287bed908e96e",
@@ -118,6 +121,21 @@ def verified(path: Path, expected: str, algorithm: str = "sha256") -> Path:
         path.unlink()
         raise SystemExit(f"校验失败：{path.name} {algorithm} {actual} != {expected}（文件已删除）")
     return path
+
+
+def tiktoken_cache(bundle: Path, cache: Path) -> None:
+    system = Path(tempfile.gettempdir()) / "data-gym-cache" / TIKTOKEN_CL100K_KEY
+    cached = cache / "tiktoken-cache" / TIKTOKEN_CL100K_KEY
+    for source in (system, cached):
+        if source.is_file() and digest(source) == TIKTOKEN_CL100K_SHA256:
+            break
+    else:
+        # fetch reuses existing files. Discard only our own invalid copy.
+        cached.unlink(missing_ok=True)
+        source = verified(fetch(TIKTOKEN_CL100K_URL, cached), TIKTOKEN_CL100K_SHA256)
+    target = bundle / "tiktoken-cache"
+    target.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(source, target / TIKTOKEN_CL100K_KEY)
 
 
 def checksum_from_list(url: str, name: str, cache: Path) -> str:
@@ -447,6 +465,7 @@ def build(
     if platform == "windows-x64":
         shutil.copy2(verified(fetch(MINGIT[0], cache / Path(MINGIT[0]).name), MINGIT[1]), bundle / "mingit.zip")
     codingagent = codingagent_runtime(platform, bundle, cache, codingagent_resources)
+    tiktoken_cache(bundle, cache)
     packages = wheels(platform, bundle, cache, training=project is not None)
     defaults = bundle / "defaults"
     for default_name in SITE_DEFAULTS:  # site connection defaults (intranet addresses) live outside the public source

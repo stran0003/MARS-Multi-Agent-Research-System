@@ -128,6 +128,7 @@ def private(path: Path) -> None:
         subprocess.run(
             ["icacls", str(path), "/inheritance:r", "/grant:r", f"{os.environ.get('USERNAME', '')}:F"],
             capture_output=True,
+            check=False,
         )
     else:
         path.chmod(0o600)
@@ -144,6 +145,9 @@ def main() -> int:
     first = not (LOCAL / "paths.json").exists()
     manifest = verify(first or args.verify_all)
 
+    tiktoken_cache = RUNTIME / "tiktoken-cache"
+    if (BUNDLE / "tiktoken-cache").is_dir():
+        shutil.copytree(BUNDLE / "tiktoken-cache", tiktoken_cache, dirs_exist_ok=True)
     node_dir = unpack(next(BUNDLE.glob("node.*")), RUNTIME / "node")
     node = next(node_dir.rglob("node.exe" if WINDOWS else "bin/node"))
     codingagent = unpack(BUNDLE / "codingagent.zip", RUNTIME / "codingagent") / "glm/zcode.cjs"
@@ -245,6 +249,7 @@ def main() -> int:
                 "installed": time.strftime("%Y-%m-%d %H:%M:%S"),
                 "venv_python": str(python),
                 "node": str(node),
+                "tiktoken_cache": str(tiktoken_cache) if tiktoken_cache.is_dir() else None,
                 "codingagent_cjs": str(codingagent),
                 "git_cmd_dir": str(git_cmd) if git_cmd else None,
                 "training_cpu": manifest.get("training") == "CPU",
@@ -258,7 +263,7 @@ def main() -> int:
     say("安装完成")
     if args.no_check:
         return 0
-    return subprocess.run([str(base), "-I", str(DEPLOY / "install/run.py"), "check"]).returncode
+    return subprocess.run([str(base), "-I", str(DEPLOY / "install/run.py"), "check"], check=False).returncode
 
 
 if __name__ == "__main__":

@@ -17,6 +17,10 @@ class Commands:
         self.execution.start_run(command)
         return envelope(Projection(command.ref))
 
+    def delete_run(self, ref: RunRef) -> ApiEnvelope[dict]:
+        self.execution.delete_run(ref)
+        return envelope(Projection({"project_id": ref.project_id, "run_id": ref.run_id, "deleted": True}))
+
     def approve_proposals(self, command: ApproveProposals) -> ApiEnvelope[RunRef]:
         pending = self.research.summary(command.ref).data.approval
         if not pending or not command.approval_id or pending.get("id") != command.approval_id:

@@ -5,12 +5,13 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import subprocess
 import shutil
+import subprocess
 import threading
+from collections.abc import Callable
 from contextvars import ContextVar
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 import yaml
 
@@ -70,11 +71,16 @@ def saved_status(run: Path) -> dict[str, Any]:
     }
 
 
+class InvalidProjectConfig(ValueError):
+    """Malformed project data follows the same HTTP validation path as other invalid input."""
+
+
 class ProjectStore:
     def __init__(self, data_dir: Path, core_root: Path):
         self.data_dir, self.core_root = data_dir, core_root.resolve()
         self.registry = data_dir / "projects.json"
         self.lock = threading.RLock()
+        self.artifact_cache: dict[str, tuple[float, list[dict[str, Any]]]] = {}
 
     def _records(self) -> list[dict[str, Any]]:
         return artifacts._json(self.registry, []) or []
@@ -135,7 +141,7 @@ class ProjectStore:
             }
         config = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
         if not isinstance(config, dict):
-            raise ValueError("项目声明格式错误")
+            raise InvalidProjectConfig("项目声明格式错误")
         connected = self.executable()
         return {
             "id": pid,
@@ -203,6 +209,7 @@ class ProjectStore:
             if row is None or row["path"] != path:
                 raise ValueError("项目位置已变更，请刷新后重试")
             root = Path(row["path"])
+            self.artifact_cache.pop(pid, None)
             if run_id is not None:
                 if not artifacts.RUN_ID.fullmatch(run_id):
                     raise ValueError("无效的研究 ID")
@@ -222,19 +229,26 @@ class ProjectStore:
                 row["hidden"] = True
                 self._write_records(records)
                 return
-            if mode != "trash":
+            if mode == "delete" and run_id is not None:
+                run = root / "runs" / run_id
+                if any(Path(r["path"]).resolve().is_relative_to(run) for r in records if r["id"] != pid):
+                    raise ValueError("研究目录内还有其他已登记项目，请先移出")
+            elif mode != "trash":
                 raise ValueError("请选择移除方式")
             if self._safe_root(path) != root or root == self.data_dir or root in self.data_dir.resolve().parents:
                 raise ValueError("项目位置不适合移到回收站")
             module = core.load(self.core_root)
             if run_id is not None:
+                if mode == "delete" and not hasattr(module, "delete_research"):
+                    raise ValueError("请升级内核以支持永久删除研究")
                 old = self._records()
                 if run_id in hidden or run_id in row.get("run_names", {}):
                     row.get("run_names", {}).pop(run_id, None)
                     row["hidden_runs"] = [rid for rid in hidden if rid != run_id]
                     self._write_records(records)
                 try:
-                    module.trash_research(run_id, project_root=root)
+                    remove = module.delete_research if mode == "delete" else module.trash_research
+                    remove(run_id, project_root=root)
                 except Exception:
                     if records != old:
                         self._write_records(old)
@@ -325,13 +339,13 @@ class ProjectStore:
             result['storage'] = {'raw_data_limit_gb': limit}
         repo = result.get("repo") or {}
         if not isinstance(repo, dict):
-            raise ValueError("代码仓声明必须是映射")
+            raise InvalidProjectConfig("代码仓声明必须是映射")
         result["repo"] = {k: repo.get(k, "") for k in ("path", "ref", "commit", "editable_files")} | {
             k: repo[k] for k in ("context_files", "required_files", "setup_patch") if repo.get(k)
         }
         remote = result.get("remote") or {}
         if not isinstance(remote, dict):
-            raise ValueError("执行环境声明必须是映射")
+            raise InvalidProjectConfig("执行环境声明必须是映射")
         if not isinstance(result.get("datasets", []), list) or any(
             not isinstance(row, dict) for row in result.get("datasets", [])
         ):
@@ -363,7 +377,7 @@ class ProjectStore:
             for row in result.get("datasets", [])
         ]
         if not isinstance(result.get("context_sources", []), list):
-            raise ValueError("背景资料必须是文件或文件夹列表")
+            raise InvalidProjectConfig("背景资料必须是文件或文件夹列表")
         result["context_sources"] = [str(p) for p in result.get("context_sources", [])]
         return result
 
@@ -605,6 +619,7 @@ class ProjectStore:
             try:
                 result = subprocess.run(
                     ["git", "-C", str(target), "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}"],
+                    check=False,
                     capture_output=True,
                     text=True,
                     timeout=5,

@@ -49,6 +49,9 @@ def environment() -> tuple[dict[str, str], dict]:
     for key, value in read_env(LOCAL / "mars.env").items():
         env.setdefault(key, value)
     core = CODE / "mars-core"
+    cache = Path(paths.get("tiktoken_cache") or CODE.parent / "runtime/tiktoken-cache")
+    if cache.is_dir():
+        env.setdefault("TIKTOKEN_CACHE_DIR", str(cache))
     env.setdefault("MARS_HOME", str(LOCAL / "state"))
     env.update(
         PYTHONUTF8="1",

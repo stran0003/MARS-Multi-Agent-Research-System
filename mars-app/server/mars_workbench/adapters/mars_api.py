@@ -35,11 +35,13 @@ class Projects:
     registry: Callable[[], Any]
     load_api: Callable[[str], Any]
 
-    def get(self, pid: ProjectId) -> RegisteredProject:
+    def get(self, pid: ProjectId, *, for_write: bool = False) -> RegisteredProject:
         try:
             project = self.registry().get(pid, include_activity=False)
         except ValueError as exc:
             raise NotFound("项目不存在") from exc
+        if for_write and project.get("builtin"):
+            raise ReadOnly("内置项目只读")
         if project["id"] != pid or project.get("builtin"):
             raise NotFound("请选择已登记的项目")
         root = Path(project["path"]).resolve()
@@ -54,7 +56,7 @@ class Projects:
         return self.get(ref.project_id).run_path(ref)
 
     def writable(self, ref: RunRef, *, starting: bool = False):
-        project = self.get(ref.project_id)
+        project = self.get(ref.project_id, for_write=True)
         if project.demo:
             raise ReadOnly("演示项目只读")
         if not starting:
@@ -154,6 +156,21 @@ class ExecutionAdapter:
         if task.resolve() != task:
             raise ValueError("研究约定路径无效")
         self.launcher.start(api, ref.run_id, spec, command.human_approval, root / "runs", task.parent)
+
+    def delete_run(self, ref: RunRef):
+        api, root = self.projects.writable(ref)
+        artifacts = LegacyArtifacts(root / "runs" / ref.run_id, ref)
+        try:
+            status = api.status(ref.run_id, summary_only=True, include_efficiency=False)
+        except (ValueError, LookupError, yaml.YAMLError) as exc:
+            raise Conflict("无法确认研究运行状态，请刷新后重试") from exc
+        if artifacts.running(status):
+            raise Conflict("该研究正在运行中，请先暂停或中断后再删除")
+        try:
+            self.projects.registry().remove(ref.project_id, str(root), "delete", ref.run_id)
+        except ValueError as exc:
+            # The registry and kernel recheck ownership and activity under their locks.
+            raise Conflict(str(exc)) from exc
 
     def approve_proposals(self, command: ApproveProposals, expected: dict):
         api, _ = self.projects.writable(command.ref)

@@ -71,7 +71,11 @@ export function harness({ realReact = false, workbenchApi, lang = 'zh', api = {}
     return String(value ?? '—').replace(/\{(\w+)\}/g, (_, name) => params[name] ?? '—');
   };
   function loadEnv() {
-    const storage = { getItem: () => null, setItem() {} };
+    const storage = {
+      getItem: key => localValues[key] ?? null,
+      setItem(key, value) { localValues[key] = String(value); },
+      removeItem(key) { delete localValues[key]; },
+    };
     const win = { location: { hash: '' }, localStorage: storage, innerWidth: 1600, setInterval: () => 1, clearInterval() {}, setTimeout: () => 1, clearTimeout() {}, addEventListener(type, fn) { if (!listeners.has(type)) listeners.set(type, new Set()); listeners.get(type).add(fn); }, removeEventListener(type, fn) { listeners.get(type)?.delete(fn); } };
     return { fetch: transport, Headers, ...(realReact && { Error, AbortController }), window: win, location: win.location, localStorage: storage, innerWidth: 1600, navigator: { clipboard },
       matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),

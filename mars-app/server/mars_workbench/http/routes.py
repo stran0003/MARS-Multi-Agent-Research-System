@@ -102,6 +102,10 @@ def routes(queries: Queries, commands: Commands) -> APIRouter:
     def run_detail(pid: str, rid: str):
         return queries.summary(run_ref(pid, rid))
 
+    @router.delete(run)
+    def delete_run(pid: str, rid: str):
+        return commands.delete_run(run_ref(pid, rid))
+
     @router.get(run + "/system")
     def system(pid: str, rid: str):
         return queries.system(run_ref(pid, rid))

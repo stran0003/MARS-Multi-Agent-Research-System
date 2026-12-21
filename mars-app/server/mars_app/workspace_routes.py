@@ -5,10 +5,10 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
-import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable, Literal
+from typing import Any, Literal
 
 import yaml
 from fastapi import APIRouter, HTTPException
@@ -16,9 +16,9 @@ from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
 from mars_app import core, library, projects
-from mars_app.presentation import artifact
 from mars_app.artifacts import RUN_ID
 from mars_app.launcher import validate_contract
+from mars_app.presentation import artifact
 
 
 class ProjectBody(BaseModel):
@@ -65,8 +65,7 @@ class DraftBody(BaseModel):
 
 def routes(store: projects.ProjectStore, api: Callable[[], Any]) -> APIRouter:
     router = APIRouter(prefix="/api")
-    cache: dict[str, tuple[float, list[dict[str, Any]]]] = {}
-    cache_lock = threading.RLock()
+    cache = store.artifact_cache
 
     def current() -> dict[str, Any]:
         return projects.selected.get() or store.get("current")
@@ -74,7 +73,7 @@ def routes(store: projects.ProjectStore, api: Callable[[], Any]) -> APIRouter:
     def entries(refresh: bool = False) -> list[dict[str, Any]]:
         project = current()
         key = project["id"]
-        with cache_lock:
+        with store.lock:
             old = cache.get(key)
             if old and not refresh and time.monotonic() - old[0] < 30:
                 return old[1]
@@ -137,15 +136,11 @@ def routes(store: projects.ProjectStore, api: Callable[[], Any]) -> APIRouter:
     @router.delete("/projects/{pid}/runs/{run_id}")
     def remove_run(pid: str, run_id: str, body: RemoveBody):
         store.remove(pid, body.path, body.mode, run_id)
-        with cache_lock:
-            cache.pop(pid, None)
         return {"mode": body.mode}
 
     @router.put("/projects/{pid}/hidden-runs/{run_id}")
     def show_run(pid: str, run_id: str, body: ProjectBody):
         store.remove(pid, body.path, "restore", run_id)
-        with cache_lock:
-            cache.pop(pid, None)
         return {"restored": run_id}
 
     @router.post("/projects/{pid}/code-in")

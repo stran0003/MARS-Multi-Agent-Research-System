@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import builtins
 import json
-import re
 import os
+import re
 import signal
 import subprocess
 import time
@@ -26,6 +26,13 @@ def trash_research(run_id: str, *, project_root: str | Path) -> None:
     from mars.recycle import recycle
 
     recycle(Path(project_root), run_id)
+
+
+def delete_research(run_id: str, *, project_root: str | Path) -> None:
+    """Permanently remove one idle study and its owned records."""
+    from mars.recycle import recycle
+
+    recycle(Path(project_root), run_id, permanent=True)
 
 
 def trash_project(*, project_root: str | Path) -> None:
@@ -99,7 +106,7 @@ def repair_onboarding(job_id: str, *, project_root=None) -> None:
 
 
 def materials(action='list', *, project_root=None, **values):
-    from mars.materials import listing, change, preview
+    from mars.materials import change, listing, preview
 
     root = _scope(project_root).root
     if action == 'list':
@@ -149,10 +156,9 @@ def read_information(topic: str, *, project_root=None, **options):
 
 
 def review_contract(contract: dict, *, project_root=None) -> dict:
+    from mars.contract_policy import ContractConflict, conflicts
     from mars.materials import declaration
     from mars.project import research_settings
-
-    from mars.contract_policy import conflicts, ContractConflict
 
     project = declaration(_scope(project_root).root)
     result = research_settings(contract, project)
@@ -199,8 +205,9 @@ def task_plan(kind: str, params: dict, *, project_root=None) -> dict:
 
 
 def adjust_budget(run_id: str, limits: dict, *, project_root=None) -> dict:
-    from mars.control import read
     import yaml
+
+    from mars.control import read
 
     set_budget(run_id, limits, project_root=project_root)
     path = _research_path(run_id, project_root)
@@ -239,8 +246,8 @@ def report_templates(*, project_root=None) -> builtins.list[dict]:
 
 
 def generate_report(spec: dict, out_path: str, *, project_root=None) -> str:
-    from mars.report import generate
     from mars.activity import action, current
+    from mars.report import generate
 
     root = _scope(project_root).root
     name = 'report-' + Path(out_path).stem
@@ -553,7 +560,8 @@ def _validate_approval(run_id: str, approve: Any, project_root: str | Path | Non
 
     pending = read(run, "pending.json")
     if pending:
-        from mars.gates import LEGACY, validate_decision, records as gate_rows
+        from mars.gates import LEGACY, validate_decision
+        from mars.gates import records as gate_rows
 
         gate = pending.get('gate') or LEGACY.get(pending.get('kind'))
         if gate and isinstance(approve, dict) and 'decision' in approve:
@@ -926,8 +934,9 @@ def _research_path(run_id, project_root):
 
 
 def research_state(run_id: str, *, project_root: str | Path | None = None) -> dict:
-    from mars.control import read, mode
     import yaml
+
+    from mars.control import mode, read
 
     path = _research_path(run_id, project_root)
     contract = yaml.safe_load((path / "contract.yaml").read_text(encoding="utf-8")) or {}
@@ -975,7 +984,7 @@ def approve_research(
     project_root: str | Path | None = None,
     expected_pending: dict | None = None,
 ) -> None:
-    from mars.control import read, edit
+    from mars.control import edit, read
 
     path = _research_path(run_id, project_root)
     pending = read(path, "pending.json")
@@ -985,7 +994,8 @@ def approve_research(
         raise ApprovalConflict("确认节点已改变或不存在")
     answer = {"approve": True} if answer is None else answer
     _validate_approval(run_id, answer, project_root)
-    from mars.gates import LEGACY, submit as submit_gate
+    from mars.gates import LEGACY
+    from mars.gates import submit as submit_gate
 
     if pending.get('gate') or pending.get('kind') in LEGACY:
         answer = submit_gate(path, pending, answer)
@@ -1027,7 +1037,8 @@ def gate_records(run_id: str, since: int = 0, *, project_root=None) -> builtins.
 def gate_decide(run_id: str, gate: str, decision: str, comment='', target=None, family=None, *, project_root=None):
     """Answer the current human gate. For select, target is a list of current proposal IDs."""
     from mars.control import read
-    from mars.gates import LEGACY, submit as submit_gate
+    from mars.gates import LEGACY
+    from mars.gates import submit as submit_gate
 
     path = _research_path(run_id, project_root)
     pending = read(path, 'pending.json')
@@ -1106,7 +1117,9 @@ def add_proposal(run_id: str, proposal: str, *, project_root: str | Path | None 
 
 def set_budget(run_id: str, values: dict, *, project_root: str | Path | None = None) -> None:
     from contextlib import ExitStack
+
     import yaml
+
     from mars.control import edit, read, validate
 
     stages = values.keys() & {'screen', 'verify'}
@@ -1197,7 +1210,7 @@ def stop_research(run_id: str, *, project_root: str | Path | None = None) -> Non
 
 def interrupt_research(run_id: str, *, project_root: str | Path | None = None, initiator: str = 'user') -> None:
     """Interrupt now: stop the running step, keep checkpoints, resumable later; no closeout or report."""
-    from mars.control import request_stop, mark_interrupted
+    from mars.control import mark_interrupted, request_stop
 
     path = _research_path(run_id, project_root)
     request_stop(path, initiator)
@@ -1224,12 +1237,12 @@ def stop(
     running, pid = _process(run_id, project_root)
     if not running or not pid:
         return False
-    from mars.control import request_stop, mark_interrupted
+    from mars.control import mark_interrupted, request_stop
 
     path = _run_path(run_id, project_root)
     request_stop(path, initiator)
     if os.name == "nt":  # no SIGSTOP/ps on Windows: taskkill ends the whole tree
-        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True)
+        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, check=False)
         deadline = time.time() + wait_seconds
         while time.time() < deadline and _process(run_id, project_root)[0]:
             time.sleep(0.5)
@@ -1632,7 +1645,9 @@ def iteration_diff(
     for name, sha in (("本轮提交", commit), ("父版本提交", base)):
         if (
             not sha
-            or subprocess.run(["git", "cat-file", "-e", f"{sha}^{{commit}}"], cwd=repo, capture_output=True).returncode
+            or subprocess.run(
+                ["git", "cat-file", "-e", f"{sha}^{{commit}}"], cwd=repo, capture_output=True, check=False
+            ).returncode
         ):
             raise FileNotFoundError(
                 f"{run_id} {route} i{iteration} 的{name} {(sha or '未知')[:10]} 不在候选仓库中：该轮编码 Agent 改写了工作树的 "
@@ -1692,6 +1707,7 @@ def active_jobs(
                 kernel = Workspace(ExecutionContext.restore(scope, binding_file, validate=True, environment="remote"))
                 done = subprocess.run(
                     [*kernel._ssh(kernel.cfg["remote"]), "cat", f"{job['remote_run']}/progress.json"],
+                    check=False,
                     capture_output=True,
                     text=True,
                     encoding="utf-8",
@@ -1897,7 +1913,7 @@ def _process(run_id: str, project_root: str | Path | None = None) -> tuple[bool,
 def _descendants(pid: int) -> builtins.list[int]:
     """All descendants of pid, parents before children."""
     table = subprocess.run(
-        ["ps", "-ax", "-o", "pid=,ppid="], capture_output=True, text=True, encoding="utf-8"
+        ["ps", "-ax", "-o", "pid=,ppid="], capture_output=True, text=True, encoding="utf-8", check=False
     ).stdout.split()
     children: dict[int, builtins.list[int]] = {}
     for child, parent in zip(map(int, table[::2]), map(int, table[1::2])):
@@ -1952,7 +1968,7 @@ def literature(query: str, *, mechanism='', project_root=None) -> dict:
 
 
 def discussion(text: str = '', *, id='', request_id='', project_root=None) -> dict:
-    from mars.discussions import turn, read, create
+    from mars.discussions import create, read, turn
 
     root = _scope(project_root).root
     return turn(root, text, id=id, request_id=request_id) if text else read(root, id) if id else create(root)
@@ -2178,10 +2194,11 @@ def read_memory_artifact(reference: str, *, offset=0, max_chars=20000, project_r
 
 
 def memory_settings(changes: dict | None = None, *, project_root=None):
-    from mars.materials import declaration, write
     from mars_memory.assembly import DEFAULT_QUOTAS
     from mars_memory.components import validate_settings
     from mars_memory.integration import write_lock
+
+    from mars.materials import declaration, write
 
     root = _scope(project_root).root
     if changes is None:

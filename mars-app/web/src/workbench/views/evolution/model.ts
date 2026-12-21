@@ -86,8 +86,8 @@ export function compare(row: Measurement | undefined, metric: string) {
 export function numberLabel(value?: number, signed = false) {
   if (value === undefined || !Number.isFinite(value)) return '—'
   const size = Math.abs(value)
-  const raw = (size > 0 && size < 0.000001) || size >= 1e6 ? size.toExponential(3)
-    : Number.isInteger(size) ? String(size) : size.toFixed(6)
+  const raw = (size > 0 && size < 0.01) || size >= 1e6 ? size.toExponential(2)
+    : Number.isInteger(size) ? String(size) : size.toFixed(2)
   return (value < 0 ? '−' : value > 0 && signed ? '+' : '') + raw
 }
 

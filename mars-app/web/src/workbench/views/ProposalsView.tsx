@@ -143,7 +143,7 @@ export default function ProposalsView(props: ViewProps) {
                 <p>{summary?.one_sentence || item.ranking?.one_sentence || summary?.mechanism_hypothesis || '—'}</p>
                 <div className="plan-review">
                   <div className="wb-row"><strong>{t('评审结论','Review')}</strong>
-                    {Number.isFinite(score) && <b>{score}</b>}</div>
+                    {Number.isFinite(score) && <b>{Number(score!.toFixed(2))}</b>}</div>
                   <p>{item.review?.revision_reason || issue || review?.strengths?.[0] || t('暂无评审意见','No feedback recorded')}</p>
                 </div>
                 <footer><span>{item.citations?.length ?? 0} {t('条引用','citations')}</span><span className="link">{t('对照修订','Compare revisions')}<Icon name="arrow" size={15}/></span></footer>

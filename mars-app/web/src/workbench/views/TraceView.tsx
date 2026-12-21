@@ -12,21 +12,23 @@ import {
 } from './trace/model'
 import './trace.css'
 
-function useTrace(path: string, version: number) {
+function useTrace(path: string, version: number, setLoading: ViewProps['setTraceLoading']) {
   const [result, setResult] = useState<{ path: string, trace?: Trace, error?: string }>()
   useEffect(() => {
     const controller = new AbortController()
+    setLoading?.(true)
     collectTrace(cursor => request<TracePage>(path + '/trace?limit=500&cursor=' + cursor, undefined, controller.signal))
       .then(trace => { if (!controller.signal.aborted) setResult({path, trace}) })
       .catch((error: Error) => { if (!controller.signal.aborted) setResult({path, error: error.message}) })
-    return () => controller.abort()
-  }, [path, version])
+      .finally(() => { if (!controller.signal.aborted) setLoading?.(false) })
+    return () => { controller.abort(); setLoading?.(false) }
+  }, [path, version, setLoading])
   return result?.path === path ? result : undefined
 }
 
-export default function TraceView({pid, rid, t, version, refresh, target}: ViewProps) {
+export default function TraceView({pid, rid, t, version, refresh, target, setTraceLoading}: ViewProps) {
   const path = runPath(pid, rid)
-  const data = useTrace(path, version)
+  const data = useTrace(path, version, setTraceLoading)
   useWarnings(data?.trace?.warnings)
   const plans = useQuery<{ proposals: Proposal[] }>(path + '/proposals', version)
   return <div className="tr-view">

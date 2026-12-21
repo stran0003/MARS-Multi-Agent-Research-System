@@ -40,7 +40,7 @@ async function send<T>(path: string, options: RequestInit): Promise<Envelope<T>>
 // the same resource retain the last complete envelope until the next one arrives.
 export function useQuery<T>(path: string, version = 0) {
   const [nonce, reload] = useState(0);
-  const [result, setResult] = useState<{path: string; value?: Envelope<T>; error?: string}>();
+  const [result, setResult] = useState<{path: string; version: number; nonce: number; value?: Envelope<T>; error?: string}>();
   const refresh = useCallback(() => reload(old => old + 1), []);
   const invalidate = useCallback(() => {
     setResult(current => current?.path === path ? undefined : current);
@@ -50,9 +50,9 @@ export function useQuery<T>(path: string, version = 0) {
     if (!path) { setResult(undefined); return; }
     const controller = new AbortController();
     request<T>(path, undefined, controller.signal).then(value => {
-      if (!controller.signal.aborted) setResult({path, value});
+      if (!controller.signal.aborted) setResult({path, version, nonce, value});
     }, (error: Error) => {
-      if (!controller.signal.aborted) setResult({path, error: error.message});
+      if (!controller.signal.aborted) setResult({path, version, nonce, error: error.message});
     });
     return () => controller.abort();
   }, [path, version, nonce]);
@@ -61,6 +61,7 @@ export function useQuery<T>(path: string, version = 0) {
   useWarnings(value?.warnings);
   return {
     data: value?.data, revision: value?.revision ?? '', warnings: value?.warnings ?? [],
+    fetching: Boolean(path && (current?.version !== version || current?.nonce !== nonce)),
     error: current?.error ?? '', loading: Boolean(path && !current), nextCursor: value?.next_cursor ?? null, refresh, invalidate,
   };
 }

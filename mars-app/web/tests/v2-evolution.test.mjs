@@ -108,7 +108,7 @@ test('DAG keeps both parents and routes skip edges between cards, without select
     graph, selected: candidate, scope: scopeFor(candidate, 'score'), t, direction: 'higher',
   }))
   assert.equal((html.match(/marker-end=/g) ?? []).length, graph.edges.length)
-  assert.match(html, /\+2\.500000/)
+  assert.match(html, /\+2\.50/)
 })
 
 test('Only complete per-seed evidence contributes to a comparison and metric direction is respected', () => {

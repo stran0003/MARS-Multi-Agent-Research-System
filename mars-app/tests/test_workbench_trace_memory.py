@@ -1,8 +1,16 @@
 import json
+import os
+import stat
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
+from pathlib import Path
+from threading import Barrier
+from types import SimpleNamespace
+from unittest.mock import patch
 from urllib.parse import quote
 
 import pytest
+from mars_workbench.adapters import trace_cache, trace_normalizer
 from mars_workbench.adapters.legacy_artifacts_io import Reader
 from mars_workbench.adapters.memory_adapter import MemoryAdapter
 from mars_workbench.adapters.trace_normalizer import read_jsonl, trace_call_detail, trace_page
@@ -30,6 +38,110 @@ def test_jsonl_keeps_physical_lines_and_complete_last_object(tmp_path):
     path.write_bytes(b'{"x":1}\n{"x":"\xe4\xb8')
     assert read_jsonl(reader, path) == [(1, {'x': 1})]
     assert reader.warnings[-1] == 'incomplete_tail: events.jsonl:2'
+
+
+def test_incremental_calls_retry_only_provisional_tail(tmp_path):
+    path = tmp_path / 'llm_calls.jsonl'
+    (tmp_path / 'events.jsonl').touch()
+    path.write_bytes(b'{"call_id":"a"}\r\n\n{"x":1,"x":2}\n{"call_id":"b')
+    first = trace_page(tmp_path, REF)
+    assert first.warnings == ['corrupt_line: llm_calls.jsonl:3', 'incomplete_tail: llm_calls.jsonl:4']
+    assert first.data.total == 1
+    with patch.object(trace_cache, '_parse', wraps=trace_cache._parse) as parse:
+        reader = Reader(tmp_path)
+        assert read_jsonl(reader, path) == [(1, {'call_id': 'a'})]
+        assert reader.warnings == first.warnings
+        parse.assert_not_called()
+        with path.open('ab') as stream:
+            stream.write(b'"}\n{"call_id":"c"}')
+        second = trace_page(tmp_path, REF)
+        assert [call.args[2] for call in parse.call_args_list] == [4, 5]
+        assert second.warnings == first.warnings[:1]
+        assert [(row['log_line'], row['call_id']) for row in second.data.calls] == [(1, 'a'), (4, 'b'), (5, 'c')]
+        with path.open('ab') as stream:
+            stream.write(b'\n')
+        assert trace_page(tmp_path, REF).data.calls == second.data.calls
+        assert parse.call_count == 3
+
+
+def test_rewrite_truncate_and_replace_invalidate_trace(tmp_path):
+    path = tmp_path / 'llm_calls.jsonl'
+    (tmp_path / 'events.jsonl').touch()
+
+    def ids():
+        return [row['call_id'] for row in trace_page(tmp_path, REF).data.calls]
+
+    write_lines(path, {'call_id': 'a'})
+    assert ids() == ['a']
+    changed = path.stat().st_mtime_ns + 2_000_000_000
+    write_lines(path, {'call_id': 'b'})
+    os.utime(path, ns=(changed, changed))
+    assert ids() == ['b']
+    write_lines(path, {'call_id': 'c'}, {'call_id': 'd'})
+    assert ids() == ['c', 'd']
+    write_lines(path, {'call_id': 'e'})
+    assert ids() == ['e']
+    replacement = tmp_path / 'replacement'
+    write_lines(replacement, {'call_id': 'f'})
+    replacement.replace(path)
+    assert ids() == ['f']
+
+
+@pytest.mark.parametrize('link', ['hardlink_to', 'symlink_to'])
+def test_linked_log_cannot_reuse_cached_records(tmp_path, link, monkeypatch):
+    path = tmp_path / 'llm_calls.jsonl'
+    write_lines(path, {'call_id': 'private'})
+    assert trace_page(tmp_path, REF).data.total == 1
+    target = path.rename(tmp_path / 'original')
+    try:
+        getattr(path, link)(target)
+    except OSError as error:
+        if link != 'symlink_to' or getattr(error, 'winerror', None) != 1314:
+            raise
+        # Windows without Developer Mode: simulate only the reparse flag on
+        # the original file, leaving its cached identity and timestamps intact.
+        target.rename(path)
+        original = Path.lstat
+
+        def linked_info(file):
+            info = original(file)
+            if file == path:
+                return SimpleNamespace(st_mode=info.st_mode, st_file_attributes=stat.FILE_ATTRIBUTE_REPARSE_POINT)
+            return info
+
+        monkeypatch.setattr(Path, 'lstat', linked_info)
+    assert read_jsonl(Reader(tmp_path), path) == []
+    result = trace_page(tmp_path, REF)
+    assert result.data.total == 0
+    assert 'missing_file: llm_calls.jsonl' in result.warnings
+
+
+def test_concurrent_trace_reuses_index_and_unchanged_activities(tmp_path):
+    trace_fixture(tmp_path)
+    barrier = Barrier(5)
+
+    def page(_):
+        barrier.wait(timeout=10)
+        return trace_page(tmp_path, REF)
+
+    with patch.object(trace_normalizer, '_build_index', wraps=trace_normalizer._build_index) as build:
+        with ThreadPoolExecutor(max_workers=5) as pool:
+            pages = list(pool.map(page, range(5)))
+        assert all(result.data.total == 3 for result in pages)
+        build.assert_called_once()
+    pages[0].data.calls.clear()
+    assert len(trace_page(tmp_path, REF).data.calls) == 3
+    with (tmp_path / 'events.jsonl').open('ab') as stream:
+        stream.write(b'{"activity_id":"new"}\n')
+    write_lines(tmp_path / 'activity/new.json', {'call_id': 'added'})
+    with patch.object(Reader, 'load', autospec=True, side_effect=Reader.load) as load:
+        result = trace_page(tmp_path, REF)
+        assert result.data.total == 4
+        assert [c.args[1] for c in load.call_args_list if c.args[1].startswith('activity/')] == ['activity/new.json']
+        trace_call_detail(tmp_path, REF, 'c1')
+        assert load.call_count == 2
+    write_lines(tmp_path / 'activity/new.json', {'call_id': 'changed'})
+    assert 'changed' in [row['call_id'] for row in trace_page(tmp_path, REF).data.calls]
 
 
 def trace_fixture(root):

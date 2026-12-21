@@ -5,67 +5,16 @@ from __future__ import annotations
 import json
 import re
 from collections import defaultdict
+from copy import deepcopy
 from pathlib import Path
 
 from ..domain.identity import RunRef
 from ..domain.models import NotFound, Projection, TracePage
-from .legacy_artifacts_io import Reader, finite_number, obj
+from .legacy_artifacts_io import Reader, obj
+from .trace_cache import TraceReader, index_stamp, indexes, read_jsonl, run_lock, valid_dependencies
 from .trace_context import audit_context, identifier, link_tools, messages, recorded_prompt
 
 _CONTENT_LIMIT = 200_000
-
-
-def _unique(pairs) -> dict:
-    value = dict(pairs)
-    if len(value) != len(pairs):
-        raise ValueError('duplicate field')
-    return value
-
-
-def _unfinished(error: Exception) -> bool:
-    if isinstance(error, UnicodeDecodeError):
-        return error.reason == 'unexpected end of data'
-    if not isinstance(error, json.JSONDecodeError):
-        return False
-    suffix = error.doc[error.pos :]
-    return (
-        not suffix.strip()
-        or error.msg.startswith('Unterminated')
-        or any(token.startswith(suffix) for token in ('true', 'false', 'null'))
-        or bool(re.fullmatch(r'\\?u[0-9a-fA-F]{0,3}|[eE][+-]?|[-.]', suffix))
-    )
-
-
-def read_jsonl(reader: Reader, path: Path | str) -> list[tuple[int, dict]]:
-    """Use physical line numbers so skipping corrupt records never renumbers a call."""
-    file = reader.root / path
-    if not reader.permitted(file):
-        reader.warnings.append(f'missing_file: {file.name}')
-        return []
-    result = []
-    try:
-        with file.open('rb') as stream:
-            for line, raw in enumerate(stream, 1):
-                if not raw.strip():
-                    continue
-                try:
-                    value = json.loads(
-                        raw.decode('utf-8-sig'),
-                        object_pairs_hook=_unique,
-                        parse_float=finite_number,
-                        parse_constant=finite_number,
-                    )
-                    if not isinstance(value, dict):
-                        reader.warnings.append(f'corrupt_line: {file.name}:{line}')
-                        continue
-                    result.append((line, value))
-                except (ValueError, RecursionError) as error:
-                    tail = not raw.endswith(b'\n') and _unfinished(error)
-                    kind = 'incomplete_tail' if tail else 'corrupt_line'
-                    reader.warnings.append(f'{kind}: {file.name}:{line}')
-    except OSError:
-        reader.warnings.append(f'unreadable_file: {file.name}')
-    return result
 
 
 def _manifest(action: dict, run: str) -> str:
@@ -206,42 +155,43 @@ def _records(reader: Reader, run_id: str):
 
 
 def trace_call_detail(run: Path, ref: RunRef, call_id: str) -> Projection[dict]:
-    reader = Reader(run)
-    records, _ = _records(reader, ref.run_id)
-    for row, data in records:
-        if row['call_id'] != call_id:
-            continue
-        detail = {key: row[key] for key in ('call_id', 'role', 'tag', 'model', 'status')}
-        prompt = recorded_prompt(data)
-        output = _readable(data.get('output'))
-        truncated = len(output) > _CONTENT_LIMIT
-        if isinstance(prompt, list):
-            blocks = []
-            for message in prompt:
-                role = identifier(obj(message).get('role')) or 'unknown'
-                content = _readable(obj(message).get('content', message))
-                block = {'role': role, 'content': content[:_CONTENT_LIMIT]}
-                if len(content) > _CONTENT_LIMIT:
-                    block['truncated'] = truncated = True
-                blocks.append(block)
-            detail['prompt'] = blocks
-        else:
-            text = _readable(prompt)
-            detail['prompt'] = text[:_CONTENT_LIMIT]
-            truncated = truncated or len(text) > _CONTENT_LIMIT
-        detail.update(
-            output=output[:_CONTENT_LIMIT],
-            error=_readable(data.get('error')),
-            reasoning=_readable(data.get('reasoning') or data.get('reasoning_content')),
-            truncated=truncated,
-            raw=data,
-        )
-        return Projection(detail, list(dict.fromkeys(reader.warnings)))
-    raise NotFound('调用记录不存在')
+    reader = TraceReader(run)
+    with run_lock(reader.root):
+        records, _ = _records(reader, ref.run_id)
+        match = next((pair for pair in records if pair[0]['call_id'] == call_id), None)
+    if match is None:
+        raise NotFound('调用记录不存在')
+    row, data = match
+    detail = {key: row[key] for key in ('call_id', 'role', 'tag', 'model', 'status')}
+    prompt = recorded_prompt(data)
+    output = _readable(data.get('output'))
+    truncated = len(output) > _CONTENT_LIMIT
+    if isinstance(prompt, list):
+        blocks = []
+        for message in prompt:
+            role = identifier(obj(message).get('role')) or 'unknown'
+            content = _readable(obj(message).get('content', message))
+            block = {'role': role, 'content': content[:_CONTENT_LIMIT]}
+            if len(content) > _CONTENT_LIMIT:
+                block['truncated'] = truncated = True
+            blocks.append(block)
+        detail['prompt'] = blocks
+    else:
+        text = _readable(prompt)
+        detail['prompt'] = text[:_CONTENT_LIMIT]
+        truncated = truncated or len(text) > _CONTENT_LIMIT
+    detail.update(
+        output=output[:_CONTENT_LIMIT],
+        error=_readable(data.get('error')),
+        reasoning=_readable(data.get('reasoning') or data.get('reasoning_content')),
+        truncated=truncated,
+        raw=deepcopy(data),
+    )
+    return Projection(detail, list(dict.fromkeys(reader.warnings)))
 
 
-def trace_page(run: Path, ref: RunRef, cursor: int = 0, limit: int = 50) -> Projection[TracePage]:
-    reader = Reader(run)
+
+def _build_index(reader: TraceReader, ref: RunRef):
     records, tools = _records(reader, ref.run_id)
     calls = list(records)
     for row, data in calls:
@@ -250,16 +200,38 @@ def trace_page(run: Path, ref: RunRef, cursor: int = 0, limit: int = 50) -> Proj
         row['context'] = audit_context(data, manifest)
     calls.sort(key=lambda pair: pair[0]['started'] or pair[0]['ts'] or 0)
     link_tools(calls, tools, reader.warnings)
+    return [row for row, _ in calls], [tool for tool, _ in tools], list(dict.fromkeys(reader.warnings))
+
+
+def _index(run: Path, ref: RunRef):
+    reader = TraceReader(run)
+    root = reader.root
+    with run_lock(root):
+        key = (root, ref.run_id)
+        stamp = index_stamp(root)
+        cached = indexes.get(key)
+        if cached and stamp == cached[0] and valid_dependencies(root, cached[1]):
+            return cached[2]
+        result = _build_index(reader, ref)
+        if stamp is not None and stamp == index_stamp(root) and not any(
+            warning.startswith(('unreadable_file:', 'Cannot read', 'Unreadable artifact')) for warning in reader.warnings
+        ):
+            indexes.put(key, (stamp, reader.dependencies, result))
+        return result
+
+
+def trace_page(run: Path, ref: RunRef, cursor: int = 0, limit: int = 50) -> Projection[TracePage]:
+    calls, tools, warnings = _index(run, ref)
     stop = cursor + limit
-    page = [row for row, _ in calls[cursor:stop]]
+    page = calls[cursor:stop]
     linked = {link['tool_id'] for row in page for link in row['tools']}
     visible = [
         tool
-        for tool, _ in tools
+        for tool in tools
         if tool['tool_id'] in linked or (cursor == 0 and not tool['request_call_id'] and not tool['receipt_call_id'])
     ]
     return Projection(
-        TracePage(ref, page, visible, len(calls)),
-        list(dict.fromkeys(reader.warnings)),
+        TracePage(ref, deepcopy(page), deepcopy(visible), len(calls)),
+        warnings.copy(),
         stop if stop < len(calls) else None,
     )

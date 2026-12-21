@@ -37,6 +37,7 @@ function Workspace() {
   const [tool, setTool] = useState<Tool>();
   const [intent, setIntent] = useState<{run: RunSummary; action: ControlAction}>();
   const [full, setFull] = useState(false);
+  const [traceLoading, setTraceLoading] = useState(false);
   const [version, update] = useState(0);
   const refresh = useCallback(() => update(x => x + 1), []);
   const [projectId, chooseProject] = useState(() => stored('mars.project'));
@@ -90,17 +91,17 @@ function Workspace() {
     };
   }, []);
   useEffect(() => {
-    if (!rid || !['blue', 'amber'].includes(tone)) return;
-    const timer = setInterval(() => { if (!document.hidden) refresh(); }, 8000);
+    if (!rid || !['blue', 'amber'].includes(tone) || summary.loading || summary.fetching || traceLoading) return;
+    const timer = setInterval(() => { if (!document.hidden) refresh(); }, view === 'trace' ? 20000 : 10000);
     return () => clearInterval(timer);
-  }, [rid, tone, refresh]);
+  }, [rid, tone, view, refresh, summary.loading, summary.fetching, traceLoading, version]);
 
   function openControls(action?: ControlAction) {
     setIntent(run && action ? {run, action} : undefined);
     setTool('control');
   }
   const startStudy = () => setTool('start');
-  const props: ViewProps = {pid, rid, run, t, navigate, target, version, refresh, startStudy, readOnly: project?.read_only ?? true, revision: summary.revision};
+  const props: ViewProps = {pid, rid, run, t, navigate, target, version, refresh, setTraceLoading, startStudy, readOnly: project?.read_only ?? true, revision: summary.revision};
   const View = views[view];
   const [, zh, en] = navigation.find(([id]) => id === view)!;
   const viewName = t(zh, en);

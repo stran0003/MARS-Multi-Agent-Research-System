@@ -55,6 +55,7 @@ export interface ViewProps {
   revision: string;
   version: number;
   refresh: () => void;
+  setTraceLoading?: (loading: boolean) => void;
   t: Translate;
   navigate: (view: ViewId, target?: string) => void;
   startStudy: () => void;

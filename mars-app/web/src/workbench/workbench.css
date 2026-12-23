@@ -153,3 +153,5 @@ body:has(dialog[open]) { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+.wb-stack .constraint-field { --template-bg: var(--blue-bg); --template-text: var(--blue); }

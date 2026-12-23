@@ -1,3 +1,4 @@
+import { ConstraintField } from './ConstraintField';
 import { Discussion } from './Discussion';
 import { normalizeContract, reviewContract } from '../payload';
 import { DatasetPicker } from './Datasets';
@@ -150,6 +151,7 @@ export function ExternalPapers({ value, onChange, disabled }: { value: PaperSett
 }
 
 export function ContractCard({ contract, onChange, disabled = false, showPaperControl = true }: { contract: ResearchContract; onChange: (value: ResearchContract) => void; disabled?: boolean; showPaperControl?: boolean }) {
+  const { current } = useProjects();
   const t = useT();
   const [datasets, setDatasets] = useState<string[]>([]);
   const [defaultDatasets, setDefaultDatasets] = useState<string[]>([]);
@@ -197,7 +199,8 @@ export function ContractCard({ contract, onChange, disabled = false, showPaperCo
       <label className="inline-check"><input type="checkbox" checked={Boolean(g.stop)} onChange={(e) => updateCheck(i, { stop: e.target.checked })} />{t('检查失败时停止')}</label>
     </div>)}
     <label>{t('研究数据集')}</label><DatasetPicker factor={null} names={datasets} value={contract.targets.datasets ?? defaultDatasets} onChange={(value) => onChange(withDatasetSelection(contract, value))} />
-    <label>{t('硬约束')}<textarea value={contract.constraints.join('\n')} onChange={(e) => patch({ constraints: e.target.value.split('\n').filter(Boolean) })} /></label>
+    <ConstraintField t={zh => t(zh)} files={current?.config?.repo?.editable_files} disabled={disabled}
+      value={contract.constraints.join('\n')} onChange={text => patch({ constraints: text ? text.split('\n') : [] })} />
     <strong>{t('核心规模')}</strong>
     {budgetFields([['proposers', '独立提案数'], ['routes', '每轮并行名额'], ['max_iterations_per_route', '单路线最多代数'], ['max_step1_rounds', '最多调研轮数']])}
     <div className="contract-access">

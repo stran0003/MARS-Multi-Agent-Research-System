@@ -40,3 +40,5 @@ body { overflow: auto; font-variant-numeric: tabular-nums; }
   .app-utility { padding: 12px; }
   .app-utility .project-tiles { grid-template-columns: 1fr; }
 }
+
+.contract-card .constraint-field { --template-bg: var(--accent-soft); --template-text: var(--accent); }

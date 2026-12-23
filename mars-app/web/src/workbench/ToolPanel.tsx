@@ -1,3 +1,4 @@
+import { ConstraintField } from '../components/ConstraintField';
 import { useEffect, useRef, useState } from 'react';
 import { projectPath, remove, request, runPath } from './api';
 import { isRunning } from './studyStatus';
@@ -45,6 +46,8 @@ const studyLimits = [
 function NewStudy({pid, run, open, t}: Props) {
   const [title, setTitle] = useState('');
   const [objective, setObjective] = useState('');
+  const [constraintText, setConstraintText] = useState('');
+  const constraints = constraintText.split('\n').map(line => line.trim()).filter(Boolean);
   const [metric, setMetric] = useState(run?.metric ?? '');
   const [budget, setBudget] = useState<Record<string, string>>(() =>
     Object.fromEntries(studyLimits.map(([key,,, value]) => [key, String(value)])));
@@ -71,7 +74,7 @@ function NewStudy({pid, run, open, t}: Props) {
   return <form className="wb-stack" onSubmit={e => {
     e.preventDefault();
     if (confirm) { void submit(); return; }
-    setContract(JSON.stringify({title: title.trim(), objective: objective.trim(),
+    setContract(JSON.stringify({title: title.trim(), objective: objective.trim(), constraints,
       targets: {gates: metric.trim() ? [{metric: metric.trim(), max_worse: 0}] : []},
       budget: Object.fromEntries(studyLimits.map(([key]) => [key, Number(budget[key])])),
       external_research: external, strategy: {continuous_evolution: continuous}, approval_mode: mode}, null, 2));
@@ -81,7 +84,9 @@ function NewStudy({pid, run, open, t}: Props) {
       <h3>{t('确认研究约定','Review research contract')}</h3>
       <label>{t('运行标识','Run ID')}<input value={id} required pattern="[A-Za-z0-9][A-Za-z0-9_.\-]{0,79}" onChange={e => setId(e.target.value)} /></label>
       <p>{t('审批方式','Approval mode')} · {mode === 'key' ? t('关键节点','Key decisions') : mode === 'step' ? t('逐步确认','Every step') : t('自动执行','Automatic')}</p>
-      <p>{title}</p><p>{objective}</p><p>{metric.trim() || t('项目主指标','Project metric')}</p>
+      <p>{title}</p><p>{objective}</p>
+      {constraints.length > 0 && <p>{t('硬约束','Hard constraints')} · {constraints.length}</p>}
+      <p>{metric.trim() || t('项目主指标','Project metric')}</p>
       <div className="wb-study-grid">
         {studyLimits.map(([key, zh, en]) => <span key={key}>{t(zh, en)} · <strong>{budget[key]}</strong></span>)}
         {switches.map(({label, enabled}) => <span key={label}>{label} · {enabled ? t('是','Yes') : t('否','No')}</span>)}
@@ -94,6 +99,7 @@ function NewStudy({pid, run, open, t}: Props) {
     </> : <>
       <label>{t('研究名称','Study name')}<input value={title} required onChange={e => setTitle(e.target.value)} /></label>
       <label>{t('研究目标','Research objective')}<textarea rows={3} value={objective} required onChange={e => setObjective(e.target.value)} /></label>
+      <ConstraintField projectId={pid} t={t} value={constraintText} onChange={setConstraintText} />
       <label>{t('基线指标 · 不允许退化','Baseline metric · no regression')}<input placeholder={t('默认采用项目主指标','Defaults to project metric')} value={metric} onChange={e => setMetric(e.target.value)} /></label>
       <section>
         <h3>{t('调研与演进参数','Research and evolution')}</h3>

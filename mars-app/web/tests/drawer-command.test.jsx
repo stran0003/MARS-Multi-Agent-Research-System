@@ -43,11 +43,12 @@ test('drawer captures a drag across the frame, clamps, restores and resets its o
 
 test('study review and submission share numeric limits and both switches', async () => {
   const request = vi.fn(async () => ({data: {run_id: 'created'}}));
-  const { ToolPanel } = harness({realReact: true, workbenchApi: {projectPath: () => '/p', request}}).load('workbench/ToolPanel.tsx');
+  const { ToolPanel } = harness({realReact: true, api: {projects: async () => ({projects: []})}, workbenchApi: {projectPath: () => '/p', request}}).load('workbench/ToolPanel.tsx');
   await mount(<ToolPanel tool="start" pid="p" t={t} open={vi.fn()} />);
   const inputs = view.root.findAllByType('input');
   change(inputs[0], 'Example');
-  change(view.root.findByType('textarea'), 'Improve');
+  change(find({rows: 3}), 'Improve');
+  change(find({rows: 6}), '  First  \n  \nSecond\n');
   const numbers = inputs.filter(i => i.props.type === 'number');
   expect(numbers.map(i => Number(i.props.value))).toEqual([2,3,5,3,15,9]);
   numbers.forEach((i, index) => {
@@ -61,12 +62,63 @@ test('study review and submission share numeric limits and both switches', async
   const submit = () => act(async () => { view.root.findByType('form').props.onSubmit({preventDefault() {}}); });
   await submit();
   expect(content()).toContain('每条路线最多演进代数');
+  expect(view.root.findAllByType('p').map(p => p.children.join(''))).toContain('硬约束 · 2');
   await submit();
   expect(request.mock.calls[0][0]).toBe('/p/runs');
   expect(JSON.parse(request.mock.calls[0][1].contract_yaml)).toMatchObject({
+    constraints: ['First', 'Second'],
     budget: {proposers: 4, routes: 5, max_iterations_per_route: 6, max_step1_rounds: 7, max_rounds: 8, max_families: 9},
     external_research: false, strategy: {continuous_evolution: false},
   });
+});
+
+for (const entry of ['ContractCard', 'NewStudy']) {
+  test(entry + ' previews the project template and fills only an empty field', async () => {
+    const current = {id: 'p', config: {repo: {editable_files: ['src/example.ts']}}};
+    const h = harness({realReact: true, current, api: {projects: async () => ({projects: [current]})}});
+    const { ContractCard } = h.load('components/ResearchContract.tsx');
+    const { ToolPanel } = h.load('workbench/ToolPanel.tsx');
+    function Card() {
+      const [contract, set] = React.useState({title: 'Test', objective: 'Goal', constraints: [],
+        targets: {gates: []}, budget: {}, approval_mode: 'key_nodes'});
+      return <ContractCard contract={contract} onChange={set} />;
+    }
+    const focus = vi.fn();
+    await mount(entry === 'ContractCard' ? <Card /> : <ToolPanel tool="start" pid="p" t={t} />,
+      {createNodeMock: () => ({focus})});
+    const field = () => find({className: 'constraint-field'}).findByType('textarea');
+    const template = field().props.placeholder;
+    expect(template.split('\n')).toHaveLength(5);
+    expect(template).toContain('仅修改项目声明');
+    expect(template).toContain('src/example.ts');
+    expect(field().props.value).toBe('');
+    const preventDefault = vi.fn();
+    const tab = (shiftKey = false) => act(() => field().props.onKeyDown({key: 'Tab', shiftKey, preventDefault}));
+    tab(true);
+    expect(preventDefault).not.toHaveBeenCalled();
+    tab();
+    expect(field().props.value).toBe(template);
+    change(field(), 'Keep this');
+    tab();
+    expect(preventDefault).toHaveBeenCalledTimes(1);
+    expect(field().props.value).toBe('Keep this');
+    expect(button('Tab 补全模板')).toBeUndefined();
+    change(field(), '');
+    act(() => button('Tab 补全模板').props.onClick());
+    expect(field().props.value).toBe(template);
+    expect(focus).toHaveBeenCalled();
+  });
+}
+
+test('English constraints have a four-line fallback when project metadata is unavailable', async () => {
+  const { ToolPanel } = harness({realReact: true, api: {projects: async () => { throw Error('Offline'); }}})
+    .load('workbench/ToolPanel.tsx');
+  await mount(<ToolPanel tool="start" pid="p" t={(_, en) => en} />);
+  const field = find({className: 'constraint-field'}).findByType('textarea');
+  expect(field.props.placeholder.split('\n')).toHaveLength(4);
+  expect(field.props.placeholder).toContain('Edit only the source files');
+  act(() => button('Tab to fill template').props.onClick());
+  expect(field.props.value).toBe(field.props.placeholder);
 });
 
 const record = {id: 'job-1', command: {text: 'Question'}, state: 'running', params: {}, completed_steps: []};

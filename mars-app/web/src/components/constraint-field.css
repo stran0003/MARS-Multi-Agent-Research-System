@@ -1,0 +1,9 @@
+.constraint-field { display: grid; min-width: 0; gap: 6px; }
+.constraint-heading { display: flex; align-items: center; justify-content: space-between; min-height: 26px; }
+.constraint-heading button {
+  padding: 3px 10px; border: 1px solid var(--border); border-radius: 999px;
+  background: var(--template-bg); color: var(--template-text); font-size: 12px; cursor: pointer;
+}
+.constraint-heading button:hover { border-color: currentColor; }
+.constraint-field textarea { width: 100%; line-height: 1.55; field-sizing: content; min-height: 7lh; }
+.constraint-field textarea::placeholder { color: var(--muted); opacity: 1; }

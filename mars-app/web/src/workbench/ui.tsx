@@ -44,9 +44,33 @@ export function Icon({name, size = 18}: {name: IconName; size?: number}) {
     strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]} /></svg>;
 }
 
-export function Drawer({title, close, t, children, wide = false}: {
-  title: string; close: () => void; t: Translate; children: ReactNode; wide?: boolean;
+export function Drawer({title, close, t, children, wide = false, defaultWidth = wide ? 830 : 520, resizeKey}: {
+  title: string; close: () => void; t: Translate; children: ReactNode; wide?: boolean; defaultWidth?: number; resizeKey?: string;
 }) {
+  const key = resizeKey && 'mars.drawer.width.' + resizeKey;
+  const [width, setWidth] = useState(() => {
+    try {
+      const stored = key && Number(localStorage.getItem(key));
+      if (stored && Number.isFinite(stored) && stored > 0) return stored;
+    } catch { /* Storage is optional. */ }
+    return defaultWidth;
+  });
+  const [viewport, setViewport] = useState(window.innerWidth);
+  const [drag, setDrag] = useState<{id: number; offset: number} | null>(null);
+  const clamp = (value: number) => Math.max(380, Math.min(Math.round(viewport * 0.92), value));
+  const hint = t('拖动调整宽度，双击重置', 'Drag to resize, double-click to reset');
+  useEffect(() => {
+    const resize = () => setViewport(window.innerWidth);
+    window.addEventListener('resize', resize);
+    return () => window.removeEventListener('resize', resize);
+  }, []);
+  function save(value?: number) {
+    if (!key) return;
+    try {
+      if (value === undefined) localStorage.removeItem(key);
+      else localStorage.setItem(key, String(value));
+    } catch { /* Storage is optional. */ }
+  }
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = ref.current!;
@@ -54,8 +78,19 @@ export function Drawer({title, close, t, children, wide = false}: {
     return () => dialog.close();
   }, []);
   const label = t('关闭', 'Close');
-  return <dialog ref={ref} aria-label={title} className={'wb-drawer' + (wide ? ' wide' : '')}
+  return <dialog ref={ref} aria-label={title} style={{width: clamp(width)}} className={'wb-drawer' + (drag ? ' wb-resizing' : '')}
     onCancel={close} onClick={e => { if (e.target === ref.current && e.clientX < ref.current.getBoundingClientRect().left) close(); }}>
+    <div className="wb-drawer-resize" title={hint} aria-label={hint} role="separator" aria-orientation="vertical"
+      onPointerDown={e => {
+        if (e.button !== 0 || drag) return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        setDrag({id: e.pointerId, offset: clamp(width) + e.clientX});
+      }}
+      onPointerMove={e => { if (drag?.id === e.pointerId) setWidth(clamp(drag.offset - e.clientX)); }}
+      onLostPointerCapture={e => {
+        if (drag?.id === e.pointerId) { setDrag(null); save(width); }
+      }}
+      onDoubleClick={() => { setWidth(defaultWidth); save(); }} />
     <header><h2>{title}</h2><button className="icon-btn" aria-label={label} title={label} onClick={close}><Icon name="close" /></button></header>
     <div className="wb-drawer-body">{children}</div>
   </dialog>;

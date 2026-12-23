@@ -32,18 +32,18 @@ test('a research idea opens a discussion in the dialogue and its editable minute
   assert.deepEqual(calls.slice(2), [['turn', 'Within 1 dB, go ahead', 'discussion-1'], ['draft', 'discussion-1']], 'saying it is clear drafts the minutes');
   calls.length = 1;
   assert.ok(visibleText(view.html()).includes('Regression within 1 dB'));
-  const confirmButton = () => button(view, '生成启动建议');
+  const confirmButton = () => button(view, '由主控补全细节并生成启动方案');
   assert.equal(button(view, '全选'), undefined, 'there is nothing to tick');
   assert.equal(confirmButton().props.disabled, false);
   await confirmButton().props.onClick(); await view.update(); await view.update();
-  assert.deepEqual(calls.slice(1), [['issue', '根据当前纪要建议研究起点和理由，等我点 Start。', 'new-research', 'discussion-1']]);
+  assert.deepEqual(calls.slice(1), [['issue', '根据当前纪要补全未决细节，生成研究约定草稿并说明理由，等我点击启动研究。', 'new-research', 'discussion-1']]);
   const summary = () => nodes(view.tree).find((n) => n.type?.name === 'ContractSummary');
   assert.equal(summary().props.contract.discussion_id, 'discussion-1');
   assert.equal(nodes(view.tree).find((n) => n.type?.name === 'ContractCard'), undefined, 'the draft is a summary until the user asks to edit');
   button(view, '修改约定').props.onClick(); await view.update();
   assert.equal(nodes(view.tree).find((n) => n.type?.name === 'ContractCard').props.contract.discussion_id, 'discussion-1');
   assert.equal(input(view).props.placeholder, '和主控讨论这次研究');
-  assert.ok(button(view, 'Start'));
+  assert.ok(button(view, '启动研究'));
 });
 
 test('overview commands default to research and can switch research without a pending-task banner', async () => {
@@ -142,7 +142,7 @@ test('one Start submits the visible draft minutes and paper count without asking
       issue: async () => assert.fail('Starting should not issue a director instruction') },
   }});
   const view = await h.mount(h.load('components/CommandBar.tsx').CommandBar, { page: 'research-new', objectId: id, runs: [] });
-  const start = button(view, 'Start · 启动研究');
+  const start = button(view, '启动研究');
   assert.equal(start.props.disabled, false);
   await start.props.onClick(); await view.update();
   assert.equal(calls.length, 1);

@@ -184,7 +184,7 @@ function Workspace() {
           </ViewErrorBoundary>}
       </main>
     </div>
-    {tool && <Drawer key={tool} title={toolTitle} close={close} t={t} wide={['projects','new','models','reports','configure'].includes(tool)}>
+    {tool && <Drawer key={tool} resizeKey={tool} defaultWidth={tool === 'command' ? 680 : undefined} title={toolTitle} close={close} t={t} wide={['projects','new','models','reports','configure'].includes(tool)}>
       <ViewErrorBoundary resetKey={resetKey} viewName={viewName + ' · ' + toolTitle} t={t}>
         <ToolPanel {...props} tool={tool} setTool={setTool} project={project} onDeleted={onDeleted}
           initialAction={intent?.run === run ? intent.action : undefined}

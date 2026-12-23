@@ -33,11 +33,27 @@ function AppTool({tool, pid, rid, open, setTool, t}: Props) {
   return <iframe className="wb-frame" ref={frame} title={t(toolTitles[tool][0], toolTitles[tool][1])} src={'/?' + query} />;
 }
 
+const studyLimits = [
+  ['proposers', '每次调研独立提案数', 'Proposals per survey', 2],
+  ['routes', '每轮入选并行路线数', 'Parallel routes per round', 3],
+  ['max_iterations_per_route', '每条路线最多演进代数', 'Generations per route', 5],
+  ['max_step1_rounds', '最多调研-进化循环轮数', 'Survey cycles', 3],
+  ['max_rounds', '总演进轮次上限', 'Total evolution rounds', 15],
+  ['max_families', '总路线家族上限', 'Total route families', 9],
+] as const;
+
 function NewStudy({pid, run, open, t}: Props) {
   const [title, setTitle] = useState('');
   const [objective, setObjective] = useState('');
   const [metric, setMetric] = useState(run?.metric ?? '');
-  const [budget, setBudget] = useState('1');
+  const [budget, setBudget] = useState<Record<string, string>>(() =>
+    Object.fromEntries(studyLimits.map(([key,,, value]) => [key, String(value)])));
+  const [external, setExternal] = useState(true);
+  const [continuous, setContinuous] = useState(true);
+  const switches = [
+    {label: t('开启外部文献调研', 'External literature search'), enabled: external, change: setExternal},
+    {label: t('开启持续多轮演进', 'Continuous evolution'), enabled: continuous, change: setContinuous},
+  ];
   const [mode, setMode] = useState('key');
   const [id, setId] = useState(() => 'study-' + Date.now());
   const [contract, setContract] = useState('');
@@ -57,14 +73,19 @@ function NewStudy({pid, run, open, t}: Props) {
     if (confirm) { void submit(); return; }
     setContract(JSON.stringify({title: title.trim(), objective: objective.trim(),
       targets: {gates: metric.trim() ? [{metric: metric.trim(), max_worse: 0}] : []},
-      budget: {max_iterations_per_route: Number(budget)}, approval_mode: mode}, null, 2));
+      budget: Object.fromEntries(studyLimits.map(([key]) => [key, Number(budget[key])])),
+      external_research: external, strategy: {continuous_evolution: continuous}, approval_mode: mode}, null, 2));
     setConfirm(true);
   }}>
     {confirm ? <>
       <h3>{t('确认研究约定','Review research contract')}</h3>
       <label>{t('运行标识','Run ID')}<input value={id} required pattern="[A-Za-z0-9][A-Za-z0-9_.\-]{0,79}" onChange={e => setId(e.target.value)} /></label>
       <p>{t('审批方式','Approval mode')} · {mode === 'key' ? t('关键节点','Key decisions') : mode === 'step' ? t('逐步确认','Every step') : t('自动执行','Automatic')}</p>
-      <p>{title}</p><p>{objective}</p><p>{metric.trim() || t('项目主指标','Project metric')} · {t('最多迭代','Evolution rounds')} {budget}</p>
+      <p>{title}</p><p>{objective}</p><p>{metric.trim() || t('项目主指标','Project metric')}</p>
+      <div className="wb-study-grid">
+        {studyLimits.map(([key, zh, en]) => <span key={key}>{t(zh, en)} · <strong>{budget[key]}</strong></span>)}
+        {switches.map(({label, enabled}) => <span key={label}>{label} · {enabled ? t('是','Yes') : t('否','No')}</span>)}
+      </div>
       <details><summary>{t('查看完整约定','View full contract')}</summary><pre className="wb-code">{contract}</pre></details>
       <p className="amber">{t('启动后会在当前项目执行研究并消耗算力。','Starting uses compute in the current project.')}</p>
       {error && <div className="rose" role="alert">{error}</div>}
@@ -74,7 +95,20 @@ function NewStudy({pid, run, open, t}: Props) {
       <label>{t('研究名称','Study name')}<input value={title} required onChange={e => setTitle(e.target.value)} /></label>
       <label>{t('研究目标','Research objective')}<textarea rows={3} value={objective} required onChange={e => setObjective(e.target.value)} /></label>
       <label>{t('基线指标 · 不允许退化','Baseline metric · no regression')}<input placeholder={t('默认采用项目主指标','Defaults to project metric')} value={metric} onChange={e => setMetric(e.target.value)} /></label>
-      <label>{t('最多演进轮次','Evolution rounds')}<input type="number" required min={1} value={budget} onChange={e => setBudget(e.target.value)} /></label>
+      <section>
+        <h3>{t('调研与演进参数','Research and evolution')}</h3>
+        <div className="wb-study-grid">
+          {studyLimits.map(([key, zh, en]) => <label key={key}>{t(zh, en)}
+            <input type="number" required min={1} step={1} value={budget[key]}
+              onChange={e => setBudget({...budget, [key]: e.target.value})} />
+          </label>)}
+          {switches.map(({label, enabled, change}) => <label key={label}>
+            <input type="checkbox" checked={enabled} onChange={e => change(e.target.checked)} />{label}
+          </label>)}
+        </div>
+        <small>{t('调研循环超过 1 轮时，路线停滞或跑完后会自动带着经验重新调研，生成新提案。内网无法访问外网时可关闭外部文献调研。',
+          'With multiple cycles, stalled or finished routes inform new proposals. Disable external search on offline networks.')}</small>
+      </section>
       <label>{t('审批方式','Approval mode')}<select value={mode} onChange={e => setMode(e.target.value)}>
         <option value="key">{t('关键节点','Key decisions')}</option><option value="step">{t('逐步确认','Every step')}</option>
         <option value="ai">{t('自动执行','Automatic')}</option>

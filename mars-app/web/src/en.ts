@@ -1,5 +1,18 @@
 /** English interface strings, keyed by the Chinese source text used at each t() call (see prefs.tsx). */
 export const EN: Record<string, string> = {
+  '当前研究下暂无独立指令记录，项目级对话中有 {count} 条历史记录': 'No commands in this study yet. Project conversation history: {count} entries.',
+  '切换到项目级对话': 'Open project conversation',
+  '总结当前进展与停止原因': 'Summarize progress and why the study stopped',
+  '基于本轮经验回到调研阶段生成新提案': 'Use this round’s findings to generate new proposals',
+  '起草新研究，其余细节由主控决定并给出启动按钮': 'Draft a study, fill in the details and show a launch button',
+  '主控正在处理中，请稍候…': 'The director is processing your request…',
+  '由主控补全细节并生成启动方案': 'Have the director fill in details and prepare a launch plan',
+  '请填写运行 ID': 'Enter a run ID',
+  '确认并启动': 'Confirm and launch',
+  '正在检测执行环境…': 'Checking the execution environment…',
+  '执行环境未就绪，请先在项目设置中检查环境': 'Execution environment unavailable. Check project settings.',
+  '单路线最多代数': 'Maximum generations per route',
+  '最多调研轮数': 'Maximum survey cycles',
   '外部论文全文精读': 'Verified full-text papers',
   '默认先查历史库，证据不足再外查': 'Search the library first. Search externally when evidence is insufficient.',
   '留空由模型决定，0 关闭外部调研': 'Leave blank for model selection, or enter 0 to disable external research.',

@@ -1,7 +1,7 @@
 // Existing app-level utilities run in their own document so their styles and
 // project providers never mount in the six-view workspace.
 import { useEffect, useState } from 'react';
-import { ProjectProvider, useProjects } from './projects';
+import { ProjectProvider, readLocal, useProjects } from './projects';
 import { ConfirmProvider } from './components/Confirm';
 import { CommandBar, CommandProvider } from './components/CommandBar';
 import { ProjectSwitch, NewProject } from './pages/Projects';
@@ -36,7 +36,7 @@ function Utility() {
     function route() {
       const study = location.hash.match(/^#\/runs\/([^/?]+)/)?.[1];
       if (location.hash === '#/' || study) {
-        const selected = JSON.parse(localStorage.getItem('mars.project') ?? 'null');
+        const selected = current?.id || pid || readLocal<string | undefined>('mars.project', undefined);
         send('mars:open', selected, study && decodeURIComponent(study));
       } else if (location.hash === '#/models') setPage('models');
       else if (location.hash === '#/projects/new') setPage('new');
@@ -51,7 +51,7 @@ function Utility() {
     window.addEventListener('hashchange', route);
     window.addEventListener('keydown', close);
     return () => { window.removeEventListener('hashchange', route); window.removeEventListener('keydown', close); };
-  }, []);
+  }, [current?.id]);
   if (loading) return null;
   if (error) return <p role="alert">{error}</p>;
   if (pid && pid !== current?.id && page !== 'projects') return <p>{t('请重新选择项目')}</p>;

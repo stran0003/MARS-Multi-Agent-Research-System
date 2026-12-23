@@ -95,6 +95,12 @@ function AnswerText({ text }: { text: string }) {
   return <div className="markdown"><ReactMarkdown remarkPlugins={[remarkGfm]}>{publicText(text)}</ReactMarkdown></div>;
 }
 
+function startHint(execution: ReturnType<typeof useExecutionEnvironment>, name: string) {
+  if (!name.trim()) return '请填写运行 ID';
+  if (execution.ready) return '';
+  return execution.loading ? '正在检测执行环境…' : '执行环境未就绪，请先在项目设置中检查环境';
+}
+
 export function CommandApproval({ id, result, studyId, onDone }: { id: string; result: CommandResult; studyId?: string; onDone: () => void }) {
   const t = useT();
   const [contract, setContract] = useState(result.args);
@@ -102,6 +108,7 @@ export function CommandApproval({ id, result, studyId, onDone }: { id: string; r
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const execution = useExecutionEnvironment();
+  const disabledReason = startHint(execution, name);
   const confirm = async () => {
     if (busy) return;
     setBusy(true); setError('');
@@ -118,7 +125,8 @@ export function CommandApproval({ id, result, studyId, onDone }: { id: string; r
     {result.action === 'control' && result.control && <ControlConfirmation plan={result.control} disabled={busy} onConfirm={confirm} />}
     {result.action === 'research' && <><ContractCard contract={contract} onChange={setContract} disabled={busy} />
       <label>{t('运行 id')}<input readOnly={Boolean(studyId)} value={name} onChange={(e) => setName(e.target.value)} /></label><ExecutionEnvironmentPicker selection={execution} disabled={busy} />
-      <button type="button" className="primary" disabled={busy || !name || !execution.ready} onClick={confirm}>Start</button></>}
+      <button type="button" className="primary" disabled={busy || !!disabledReason} onClick={confirm}>{t('启动研究')}</button>
+      {disabledReason && <small role="status">{t(disabledReason)}</small>}</>}
   </div>;
 }
 const CONTROLS: Record<string, { name: string; effect: string; stops?: boolean }> = {
@@ -144,7 +152,7 @@ export function ControlConfirmation({ plan, onConfirm, disabled }: { plan: Contr
     {plan.target && <div><dt>{t('起始步骤')}</dt><dd>{t(({analysis:'分析', proposal:'提案', code:'编码'} as Record<string,string>)[plan.target] ?? plan.target)}</dd></div>}
     {plan.budget && <div><dt>{t('预算')}</dt><dd>{JSON.stringify(plan.budget)}</dd></div>}
     {plan.reason && <div><dt>{t('原因')}</dt><dd>{plan.reason}</dd></div>}</dl>
-    <button type="button" className={item.stops ? 'danger' : 'primary'} disabled={disabled} onClick={onConfirm}>{['continue_study','resume_research','rework','adjust_budget'].includes(plan.operation) ? 'Start' : t('确认执行')}</button>
+    <button type="button" className={item.stops ? 'danger' : 'primary'} disabled={disabled} onClick={onConfirm}>{['continue_study','resume_research','rework','adjust_budget'].includes(plan.operation) ? t('确认并启动') : t('确认执行')}</button>
   </div>;
 }
 export function TaskConfirmation({ plan, onConfirm, disabled }: { plan: TaskPlan; onConfirm: () => void; disabled?: boolean }) {
@@ -187,6 +195,10 @@ function ContractSummary({ contract }: { contract: ResearchContract }) {
   </div>;
 }
 
+function inProgress(record: CommandRecord) {
+  return !record.result && ['queued', 'running', 'waiting_model'].includes(record.state);
+}
+
 function PastTurn({ record, reload, studyId }: { record: CommandRecord; studyId?: string; reload: () => void }) {
   const t = useT();
   const result = record.result ? { ...record.result, job_id: record.id } : null;
@@ -195,6 +207,7 @@ function PastTurn({ record, reload, studyId }: { record: CommandRecord; studyId?
   return <div className="dialogue-turn stack">
     <p className="dialogue-me">{record.command.text}</p>
     <div className="dialogue-reply stack">
+      {inProgress(record) && <p role="status">{t('主控正在处理中，请稍候…')}</p>}
       {result?.action === 'answer' && <><AnswerText text={result.args.text ?? ''} /><div className="actions">{result.args.experiments?.map((id) => <a key={id} href={`#/experiments?id=${encodeURIComponent(id)}`}>{id.slice(0, 8)}</a>)}</div></>}
       {result?.action === 'figure' && result.figure_id && <a href={`#/figures/${result.figure_id}`}>{t('图表')} →</a>}
       {result && waiting && <CommandApproval id={record.id} studyId={studyId} result={result} onDone={reload} />}
@@ -204,21 +217,37 @@ function PastTurn({ record, reload, studyId }: { record: CommandRecord; studyId?
   </div>;
 }
 
+function useSessionValue(key: string | undefined) {
+  function read() {
+    try { return key ? sessionStorage.getItem(key) : null; } catch { return null; }
+  }
+  const [entry, setEntry] = useState(() => ({key, value: read()}));
+  // Restore synchronously so the first request uses the selected scope.
+  const value = entry.key === key ? entry.value : read();
+  if (entry.key !== key) setEntry({key, value});
+  function update(next: string | null) {
+    setEntry({key, value: next});
+    if (!key) return;
+    try {
+      if (next === null) sessionStorage.removeItem(key);
+      else sessionStorage.setItem(key, next);
+    } catch { /* Keep the in-memory value if storage is disabled. */ }
+  }
+  return [value, update] as const;
+}
+
 export function CommandBar({ page, objectId, run, runs, embedded }: { embedded?: boolean; page: string; objectId?: string; run?: RunSummary; runs?: RunSummary[] | null }) {
   const t = useT();
   const { current } = useProjects();
   const { selected } = useContext(Selection);
   const execution = useExecutionEnvironment();
-  const [text, setText] = useState('');
   const [datasetRows, setDatasetRows] = useState<Dataset[]>([]);
   const datasetKey = page === 'research-new' ? 'mars.study.datasets.' + current?.id + '.' + objectId : '';
   const [datasetNames, setDatasetNames] = useState<string[]>(() => datasetKey ? readLocal(datasetKey, []) : []);
   useEffect(() => { if (datasetKey) writeLocal(datasetKey, datasetNames); }, [datasetKey, datasetNames]);
   const [datasetOpen, setDatasetOpen] = useState(false);
   useEffect(() => { if (!datasetOpen) return; let active = true; setup.datasets().then((rows) => { if (active) setDatasetRows(rows); }, () => {}); return () => { active = false; }; }, [datasetOpen]);
-  useEffect(() => { const insert = (event: Event) => { const names = (event as CustomEvent<{ names: string[] }>).detail.names;
-    setDatasetNames(names); setText(t('分析数据集') + ' ' + names.join(', ')); input.current?.focus();
-  }; window.addEventListener('mars:ask-datasets', insert); return () => window.removeEventListener('mars:ask-datasets', insert); }, [t]);
+
   const [focused, setFocused] = useState(false);
   const [result, setResult] = useState<CommandResult | null>(null);
   const [history, setHistory] = useState<CommandRecord[]>([]);
@@ -230,7 +259,7 @@ export function CommandBar({ page, objectId, run, runs, embedded }: { embedded?:
   const [place, setPlace] = useState<Place>(() => readLocal<Place>(PLACE, { dx: 0, dy: 0, h: 0 }));
   useEffect(() => { writeLocal(PLACE, place); }, [place]);
   const [opacity, setOpacity] = useState(() => readLocal('mars.dialogue.opacity', 1));
-  const [chosenRun, setChosenRun] = useState<string | null>(null);
+  const [chosenRun, setChosenRun] = useSessionValue(current?.id && 'mars.command.scope.' + current.id);
   const onRun = page === 'run' && Boolean(objectId);
   const options = [...(runs ?? [])].sort((a, b) => String(b.started ?? '').localeCompare(String(a.started ?? '')));
   const active = options.find(item => item.state === 'running' || item.task_state === 'waiting_model' || item.task_state === 'running');
@@ -246,7 +275,13 @@ export function CommandBar({ page, objectId, run, runs, embedded }: { embedded?:
     return () => { active = false; };
   }, [draft, current?.id]);
   const draftPapers = !allowExternal || papers === 'auto' ? undefined : papers ?? (result?.action === 'research' ? result.args.external_papers : undefined);
-  const targetId = draft ? objectId : chosenRun === '' ? '' : options.some(item => item.id === chosenRun) ? chosenRun : defaultId;
+  const targetId = draft ? objectId : chosenRun === '' ? '' : chosenRun && (runs === null || options.some(item => item.id === chosenRun)) ? chosenRun : defaultId;
+  const [savedText, saveText] = useSessionValue(current?.id && 'mars.command.draft.' + current.id + '.' + (targetId ?? ''));
+  const text = savedText ?? '';
+  const setText = (next: string) => saveText(next || null);
+  useEffect(() => { const insert = (event: Event) => { const names = (event as CustomEvent<{ names: string[] }>).detail.names;
+    setDatasetNames(names); setText(t('分析数据集') + ' ' + names.join(', ')); input.current?.focus();
+  }; window.addEventListener('mars:ask-datasets', insert); return () => window.removeEventListener('mars:ask-datasets', insert); }, [t, current?.id, targetId]);
   const targetRef = useRef(targetId);
   targetRef.current = targetId;
   const loadingTarget = runs === null && !draft && !onRun && chosenRun === null;
@@ -254,25 +289,33 @@ export function CommandBar({ page, objectId, run, runs, embedded }: { embedded?:
   const [error, setError] = useState('');
   const [confirmed, setConfirmed] = useState(false);
   const [name, setName] = useState('');
+  const disabledReason = startHint(execution, name);
   const [choices, setChoices] = useState<Record<number, string>>({});
   const [task, setTask] = useState<Task | null>(null);
   const [instruction, setInstruction] = useState('');
   const [pending, setPending] = useState<{ text: string; started: number; task?: CommandRecord } | null>(null);
   const [discussing, setDiscussing] = useState(false);
+  const [discussionScope, setDiscussionScope] = useState('');
+  const scope = JSON.stringify([current?.id, targetId]);
   const [discussion, setDiscussion] = useState<DiscussionState | null>(null);
   const [saying, setSaying] = useState('');
   const cancelled = useRef(false);
   const alive = useRef(true);
   const stream = useRef<HTMLDivElement>(null);
-  useEffect(() => { setError(''); setChosenRun(null); }, [page, objectId]);
+  useEffect(() => { setError(''); }, [page, objectId]);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   useEffect(() => {
     // The discussion in progress is kept by the project, so any browser picks it up again.
     setDiscussion(null); setDiscussing(false);
     if (!current?.id) return;
     let active = true;
-    setResult(null); setHistory([]); setStarted(0); setInstruction(''); setText(''); setConfirmed(false);
-    api.discussionCurrent(targetId ?? '').then((value) => { if (active && value) { setDiscussion(value); setDiscussing(true); if (draft) open(); } }, () => {});
+    setResult(null); setHistory([]); setStarted(0); setInstruction(''); setConfirmed(false);
+    api.discussionCurrent(targetId ?? '').then(value => {
+      if (!active || !value) return;
+      setDiscussion(value);
+      setDiscussing(true);
+      if (draft) open();
+    }, () => {}).finally(() => { if (active) setDiscussionScope(scope); });
     return () => { active = false; };
   }, [current?.id, targetId]);
   useEffect(() => {
@@ -283,14 +326,26 @@ export function CommandBar({ page, objectId, run, runs, embedded }: { embedded?:
     load(); const timer = window.setInterval(load, 3000);
     return () => { active = false; window.clearInterval(timer); };
   }, [result?.job_id, confirmed]);
+  const [loadedScope, setLoadedScope] = useState('');
   const [reloads, setReloads] = useState(0);
   useEffect(() => {
     if (!expanded) return;
     let live = true;
-    const load = () => Promise.resolve().then(() => commands.history(targetId ?? '')).then((rows) => { if (live) setHistory(rows); }, () => {});
+    let timer: number;
+    async function load() {
+      let delay = 5000;
+      try {
+        const rows = await commands.history(targetId ?? '');
+        if (!live) return;
+        setHistory(rows);
+        setLoadedScope(scope);
+        if (rows.some(inProgress)) delay = 2000;
+      } catch { /* Retry transient failures on the next poll. */ }
+      if (live) timer = window.setTimeout(load, delay);
+    }
     Promise.resolve().then(() => commands.conversation(targetId ?? '')).then((value) => { if (live) setStarted(value.started); }, () => {});
-    load(); const timer = setInterval(load, 5000);
-    return () => { live = false; clearInterval(timer); };
+    void load();
+    return () => { live = false; window.clearTimeout(timer); };
   }, [expanded, result?.job_id, confirmed, reloads, current?.id, targetId]);
   const act = async (work: () => Promise<void>) => {
     if (busy) return;
@@ -317,8 +372,8 @@ export function CommandBar({ page, objectId, run, runs, embedded }: { embedded?:
         const next = await api.discussionRead(value.args.discussion_id);
         if (!alive.current || targetRef.current !== targetId) return;
         setDiscussion(next);
-        setDiscussing(true); setInstruction(''); setText(''); if (!draft) setDatasetNames([]); open();
-      } else { setResult(value); setEditing(false); open(); setConfirmed(false); setChoices({}); setName(draft && objectId ? objectId : `research-${Date.now()}`); setText(''); if (!draft) setDatasetNames([]); }
+        setDiscussing(true); setInstruction(''); if (!draft) setDatasetNames([]); open();
+      } else { setResult(value); setEditing(false); open(); setConfirmed(false); setChoices({}); setName(draft && objectId ? objectId : `research-${Date.now()}`); if (!draft) setDatasetNames([]); }
     } catch (e) { if (alive.current && original === typed) setText(typed); throw e; }
     finally { if (alive.current) setPending(null); }
   };
@@ -355,12 +410,12 @@ export function CommandBar({ page, objectId, run, runs, embedded }: { embedded?:
   const draftMinutes = () => act(async () => { setResult(null); keep(await api.draftMinutes(discussion!.id)); });
   const suggestStart = async () => {
     if (!discussion) return;
-    const saved = discussion.status === 'draft' ? discussion : await api.draftMinutes(discussion.id);
+    const saved = discussion.status === 'draft' && discussion.minutes ? discussion : await api.draftMinutes(discussion.id);
     if (!alive.current || targetRef.current !== targetId) return;
     if (saved !== discussion) keep(saved);
     const minutes = (saved === discussion ? review.cleaned() : saved.minutes) ?? {};
     const minutes_preview = { id: saved.id, minutes: { goals_constraints: minutes.goals_constraints ?? [], open_questions: minutes.open_questions ?? [] }, digest: saved.transcript_digest };
-    return issue('根据当前纪要建议研究起点和理由，等我点 Start。', { page: targetId ? 'run' : 'new-research', object: targetId, minutes_preview });
+    return issue('根据当前纪要补全未决细节，生成研究约定草稿并说明理由，等我点击启动研究。', { page: targetId ? 'run' : 'new-research', object: targetId, minutes_preview });
   };
   const [starting, setStarting] = useState(false);
   const startDraft = () => act(async () => {
@@ -392,6 +447,20 @@ export function CommandBar({ page, objectId, run, runs, embedded }: { embedded?:
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); event.preventDefault();
   };
   const past = history.filter((record) => !(draft && record.command.context?.minutes_preview) && record.id !== result?.job_id && record.id !== pending?.task?.id && !(discussion && record.result?.args?.discussion_id === discussion.id)).slice(0, 30).reverse();
+  const empty = expanded && !loadingTarget && loadedScope === scope && discussionScope === scope && !past.length && !discussion && !result && !pending && !saying;
+  const [projectCount, setProjectCount] = useState(0);
+  useEffect(() => {
+    setProjectCount(0);
+    if (!empty || !targetId || draft || !current?.id) return;
+    let live = true;
+    Promise.all([commands.history('').catch(() => []), api.discussionCurrent('').catch(() => null)])
+      .then(([rows, thread]) => {
+        if (!live) return;
+        const other = rows.filter(row => !thread || row.result?.args?.discussion_id !== thread.id);
+        setProjectCount(other.length + (thread?.turns.length ?? 0));
+      });
+    return () => { live = false; };
+  }, [empty, targetId, draft, current?.id]);
   const talking = discussing && discussion?.status !== 'confirmed';
   const hint = talking ? '和主控讨论这次研究' : draft ? '从研究目标、想法或方案开始' : '问进展、下指令，或说说想做的研究';
   const placeholder = embedded ? t({ zh: hint, en: talking ? 'Discuss this study' : 'Ask a question or give a command' }) : t(hint);
@@ -437,7 +506,7 @@ export function CommandBar({ page, objectId, run, runs, embedded }: { embedded?:
     onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocused(false); }}>
     <div className="dialogue-head director-tools" onPointerDown={drag('move')}>
       {draft && !current?.demo && <button type="button" className="primary" onClick={startDraft}
-        title={t('启动研究')} disabled={busy || confirmed || !execution.ready}>{starting ? t('正在启动研究') : 'Start · ' + t('启动研究')}</button>}
+        title={t('启动研究')} disabled={busy || confirmed || !execution.ready}>{starting ? t('正在启动研究') : t('启动研究')}</button>}
       {draft && !current?.demo && <ExternalPapers value={draftPapers} disabled={busy || confirmed || !allowExternal}
         onChange={value => { setPapers(value ?? 'auto'); writeLocal(papersKey, value ?? 'auto'); }} />}
       <span />
@@ -451,6 +520,14 @@ export function CommandBar({ page, objectId, run, runs, embedded }: { embedded?:
         <button type="button" className="link-button" onClick={() => setPanel(panel === 'full' ? 'open' : 'full')}>{t(panel === 'full' ? '还原' : '全屏')}</button></div></>}
     {(expanded || error || pending) && <div className="command-output" ref={stream} aria-live="polite">
       <div className="stack dialogue-messages">
+      {empty && <div className="dialogue-empty stack">
+        {!!targetId && projectCount > 0 && <div className="dialogue-guide stack">
+          <strong>{t('当前研究下暂无独立指令记录，项目级对话中有 {count} 条历史记录', {count: projectCount})}</strong>
+          <button type="button" onClick={() => setChosenRun('')}>{t('切换到项目级对话')}</button>
+        </div>}
+        <div className="actions">{['总结当前进展与停止原因', '基于本轮经验回到调研阶段生成新提案', '起草新研究，其余细节由主控决定并给出启动按钮'].map(prompt =>
+          <button type="button" key={prompt} disabled={busy || current?.demo} onClick={() => { setText(t(prompt)); input.current?.focus(); }}>{t(prompt)}</button>)}</div>
+      </div>}
       {expanded && past.map((record, index) => <Fragment key={record.id}>
         {started > 0 && (record.created_at ?? 0) >= started && (index === 0 || (past[index - 1].created_at ?? 0) < started) && <p className="dialogue-divider">{t('新对话 · 以上内容不再带给主控')}</p>}
         <PastTurn record={record} studyId={draft ? objectId : undefined} reload={() => setReloads((n) => n + 1)} /></Fragment>)}
@@ -461,9 +538,10 @@ export function CommandBar({ page, objectId, run, runs, embedded }: { embedded?:
         {discussion?.turns.map((turn, index) => <div className="dialogue-turn stack" key={index}><p className="dialogue-me">{turn.text}</p>
           {turn.response && <div className="dialogue-reply"><AnswerText text={String(turn.response.args?.text ?? turn.response.args?.objective ?? '')} /></div>}</div>)}
         {saying && <><p className="dialogue-me">{saying}</p><ActivityStream objectId="director" active compact /></>}
+        {talking && !!discussion?.turns.length && !current?.demo && <button type="button" className="primary" disabled={busy} onClick={() => act(suggestStart)}>{t('由主控补全细节并生成启动方案')}</button>}
         {discussion?.minutes && review.value && <MinutesReview summaryOnly={draft || discussion.minutes_format === 'requirements'} minutes={review.value} editing={review.editing} onEditing={review.setEditing} onChange={value => { setResult(null); review.setValue(value); }} busy={busy} confirmed={discussion.status === 'confirmed'}>
           {draft && discussion.status === 'open' && <button type="button" disabled={busy} onClick={draftMinutes}>{t('重新起草')}</button>}
-          {!draft && discussion.status !== 'confirmed' && <div className="actions"><button type="button" className="primary" disabled={busy || discussion.status === 'open'} onClick={() => void act(suggestStart)}>{t('生成启动建议')}</button>
+          {!draft && discussion.status !== 'confirmed' && <div className="actions">
             <button type="button" disabled={busy} onClick={draftMinutes}>{t('重新起草')}</button>
             {discussion.status === 'open' && <span className="small muted">{t('起草之后又聊了新内容，需要重新起草才能确认')}</span>}</div>}</MinutesReview>}
         {talking && !discussion?.minutes && <div className="actions"><button type="button" disabled={busy || !discussion?.turns.length} onClick={draftMinutes}>{t('起草纪要')}</button>{!draft && <span className="small muted">{t('聊清楚后起草纪要，确认后生成研究约定')}</span>}</div>}
@@ -474,7 +552,8 @@ export function CommandBar({ page, objectId, run, runs, embedded }: { embedded?:
         {result.action === 'research' && !draft && !confirmed && <><strong>{t('建议新建研究')}</strong>{editing ? <ContractCard contract={result.args} onChange={(args) => setResult({ ...result, args })} disabled={busy} /> : <ContractSummary contract={result.args} />}
           <button type="button" className="link-button" onClick={() => setEditing(!editing)}>{t(editing ? '收起修改' : '修改约定')}</button>
           <label>{t('运行 id')}<input readOnly={draft} value={name} onChange={(e) => setName(e.target.value)} /></label><ExecutionEnvironmentPicker selection={execution} disabled={busy} />
-          {!draft && <button type="button" className="primary" disabled={busy || !name || !execution.ready} onClick={confirm}>Start</button>}</>}
+          <button type="button" className="primary" disabled={busy || !!disabledReason} onClick={confirm}>{t('启动研究')}</button>
+          {disabledReason && <small role="status">{t(disabledReason)}</small>}</>}
         {result.action === 'task' && result.confirmation?.consumes_compute && !confirmed && <TaskConfirmation plan={result.confirmation} onConfirm={confirm} disabled={busy} />}
         {result.action === 'control' && result.control && !confirmed && <ControlConfirmation plan={result.control} onConfirm={confirm} disabled={busy} />}
         {result.action === 'control' && confirmed && <span className="badge">{t('已执行')}</span>}
@@ -498,7 +577,7 @@ export function CommandBar({ page, objectId, run, runs, embedded }: { embedded?:
     {!expanded && result && <button className="command-collapsed" type="button" onClick={() => setPanel('open')}>
       <span>{task?.title || instruction || t('指令结果')}</span><span className="small muted">{(result && task?.result_summary) || t('展开')} ↑</span></button>}
     {focused && !busy && !talking && <div className="command-examples actions">{examples.map((example) => <button type="button" key={example} onPointerDown={(e) => e.preventDefault()} onClick={() => { setText(t(example)); input.current?.focus(); }}>{t(example)}</button>)}</div>}
-    {datasetOpen && <div className="command-extra stack"><DatasetPicker factor={null} names={datasetRows.map((r) => r.name)} metadata={datasetRows} value={datasetNames} onChange={setDatasetNames} /><button type="button" onClick={() => { setText((old) => `${old} ${datasetNames.join(', ')}`.trim()); setDatasetOpen(false); input.current?.focus(); }}>{t('插入数据集')}</button></div>}
+    {datasetOpen && <div className="command-extra stack"><DatasetPicker factor={null} names={datasetRows.map((r) => r.name)} metadata={datasetRows} value={datasetNames} onChange={setDatasetNames} /><button type="button" onClick={() => { setText(`${text} ${datasetNames.join(', ')}`.trim()); setDatasetOpen(false); input.current?.focus(); }}>{t('插入数据集')}</button></div>}
     <form className="command-input" onSubmit={(e) => { e.preventDefault(); if (text.trim() && !busy && !loadingTarget && !current?.demo) void (talking ? talk() : act(() => issue())); }}>
       <select className="dialogue-target" aria-label={t('对话对象')} title={t('这句话是对谁说的')}
         disabled={draft || busy || Boolean(saying)} value={targetId || ''} onChange={e => setChosenRun(e.target.value)}>

@@ -8,7 +8,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { renderToStaticMarkup } from 'react-dom/server';
 const require = createRequire(import.meta.url);
-export function harness({ realReact = false, workbenchApi, lang = 'zh', api = {}, workbench = {}, reports = {}, current = {}, markdown = ReactMarkdown, remark = remarkGfm, transport, projects = [], datasets = [], localValues = {}, clipboard = { writeText: async () => {} }, confirm = async () => true } = {}) {
+export function harness({ realReact = false, sessionStorage, execution, timers = {}, workbenchApi, lang = 'zh', api = {}, workbench = {}, reports = {}, current = {}, markdown = ReactMarkdown, remark = remarkGfm, transport, projects = [], datasets = [], localValues = {}, clipboard = { writeText: async () => {} }, confirm = async () => true } = {}) {
   const cache = new Map(), states = [], deps = [], effects = [], cleanups = [], listeners = new Map();
   let cursor = 0, rendering = false;
   const initial = (v) => typeof v === 'function' ? v() : v;
@@ -53,7 +53,7 @@ export function harness({ realReact = false, workbenchApi, lang = 'zh', api = {}
       }) };
       if (/\/workbench$/.test(name)) return { workbench };
       if (/\/commandClient$/.test(name)) return { reports, commands: api.commands ?? {} };
-      if (/\/ExecutionEnvironment$/.test(name)) return { useExecutionEnvironment: () => ({ ready: true, environment: 'local', options: [] }), ExecutionEnvironmentPicker: () => null };
+      if (/\/ExecutionEnvironment$/.test(name)) return { useExecutionEnvironment: () => execution ?? ({ ready: true, environment: 'local', options: [] }), ExecutionEnvironmentPicker: () => null };
       if (/\/Confirm$/.test(name)) return { useConfirm: () => confirm };
       if (name === 'react-markdown') return { __esModule: true, default: markdown };
       if (name === 'remark-gfm') return { __esModule: true, default: remark };
@@ -75,7 +75,8 @@ export function harness({ realReact = false, workbenchApi, lang = 'zh', api = {}
       removeItem(key) { delete localValues[key]; },
     };
     const win = { location: { hash: '' }, localStorage: storage, innerWidth: 1600, setInterval: () => 1, clearInterval() {}, setTimeout: () => 1, clearTimeout() {}, addEventListener(type, fn) { if (!listeners.has(type)) listeners.set(type, new Set()); listeners.get(type).add(fn); }, removeEventListener(type, fn) { listeners.get(type)?.delete(fn); } };
-    return { fetch: transport, Headers, ...(realReact && { Error, AbortController }), window: win, location: win.location, localStorage: storage, innerWidth: 1600, navigator: { clipboard },
+    Object.assign(win, timers);
+    return { sessionStorage, fetch: transport, Headers, ...(realReact && { Error, AbortController }), window: win, location: win.location, localStorage: storage, innerWidth: 1600, navigator: { clipboard },
       matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
       setInterval: () => 1, clearInterval() {}, setTimeout, clearTimeout, URLSearchParams, EventSource: class { close() {} },
       console, document: { documentElement: { lang } } };

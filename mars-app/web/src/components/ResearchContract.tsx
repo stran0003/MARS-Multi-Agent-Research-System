@@ -44,7 +44,7 @@ export function withInheritanceDiff(contract: ResearchContract): ResearchContrac
 }
 
 export function researchBudgetValue(budget: Record<string, unknown> | undefined, key: string): number {
-  const defaults: Record<string, unknown> = { max_rounds: budget?.max_iterations_per_route ?? 1000000, max_families: 8, step1_minutes: 45 };
+  const defaults: Record<string, unknown> = { proposers: 2, routes: 3, max_iterations_per_route: 5, max_step1_rounds: 3, max_rounds: budget?.max_iterations_per_route ?? 1000000, max_families: 8, step1_minutes: 45 };
   const value = budget?.[key] ?? defaults[key] ?? 1;
   return typeof value === 'number' && Number.isFinite(value) ? value : 1;
 }
@@ -200,7 +200,7 @@ export function ContractCard({ contract, onChange, disabled = false, showPaperCo
     <label>{t('硬约束')}<textarea value={contract.constraints.join('\n')} onChange={(e) => patch({ constraints: e.target.value.split('\n').filter(Boolean) })} /></label>
     <div className="target-grid">{(['hours', 'evaluations', 'tokens'] as const).map((key) => <label key={key}>{t({ hours: '时长（小时）', evaluations: '评测次数', tokens: 'Token 预算' }[key])}
       <input type="number" min={1} value={contract.budget[key] ?? ''} onChange={(e) => patch({ budget: { ...contract.budget, [key]: e.target.value ? Number(e.target.value) : undefined } })} /></label>)}</div>
-    <div className="target-grid">{[['proposers', '独立提案数'], ['routes', '每轮并行名额'], ['max_rounds', '进化轮数上限'], ['max_families', '家族总数上限'], ['research_sources', '精读文献数上限'], ['step1_minutes', '调研时限（分钟）'], ['codingagent_minutes', '每轮编码时间（分钟）']].map(([key, label]) => <label key={key}>{t(label)}<input type="number" disabled={key === 'research_sources' && contract.external_papers !== undefined} min={key === 'research_sources' ? 0 : 1} step={1} value={researchBudgetValue(contract.budget, key)} onChange={(e) => patch({ budget: { ...contract.budget, [key]: Number(e.target.value) } })} /></label>)}</div>
+    <div className="target-grid">{[['proposers', '独立提案数'], ['routes', '每轮并行名额'], ['max_iterations_per_route', '单路线最多代数'], ['max_step1_rounds', '最多调研轮数'], ['max_rounds', '进化轮数上限'], ['max_families', '家族总数上限'], ['research_sources', '精读文献数上限'], ['step1_minutes', '调研时限（分钟）'], ['codingagent_minutes', '每轮编码时间（分钟）']].map(([key, label]) => <label key={key}>{t(label)}<input type="number" disabled={key === 'research_sources' && contract.external_papers !== undefined} min={key === 'research_sources' ? 0 : 1} step={1} value={researchBudgetValue(contract.budget, key)} onChange={(e) => patch({ budget: { ...contract.budget, [key]: Number(e.target.value) } })} /></label>)}</div>
     <label>Skill<input value={(contract.skills ?? []).join(', ')} onChange={(e) => patch({ skills: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) })} /></label>
     <label><input type="checkbox" value="ai_takeover" checked={['ai', 'ai_takeover'].includes(contract.approval_mode)}
       onChange={event => patch({ approval_mode: event.target.checked ? 'ai_takeover' : 'key_nodes' })} />{t('全托管模式')}</label>

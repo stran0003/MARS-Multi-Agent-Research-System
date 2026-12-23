@@ -5,17 +5,18 @@ import { useT } from '../prefs';
 export function useExecutionEnvironment(initial: ExecutionEnvironment = 'local') {
   const [environment, setEnvironment] = useState<ExecutionEnvironment>(initial);
   const [options, setOptions] = useState<ExecutionOption[]>([]);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   useEffect(() => {
     let alive = true;
     api.executionEnvironments().then(
       (result) => { if (alive) setOptions(result.options); },
       (reason: Error) => { if (alive) setError(reason.message); },
-    );
+    ).finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
   }, []);
   const selected = options.find((option) => option.id === environment);
-  return { environment, setEnvironment, options, error, selected, ready: !!selected?.configured };
+  return { loading, environment, setEnvironment, options, error, selected, ready: !!selected?.configured };
 }
 
 export function ExecutionEnvironmentPicker({ selection, disabled = false }: {

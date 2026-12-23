@@ -949,23 +949,26 @@ class LLM:
         if tag.startswith(("step1.", "onboarding.", "director.")):
             stage = tag.split(".")[1].split(":")[0]
             limit = {
-                "propose": 16384,
-                "evaluate": 16384,
-                "analyze": 12288,
-                "design": 12288,
-                "critique": 12288,
-                "judge": 12288,
-                "card": 12288,
-                "screen": 12288,
-                "predict": 12288,
-            }.get(stage, 8192)
+                "propose": 32768,
+                "evaluate": 32768,
+                "analyze": 24576,
+                "design": 24576,
+                "critique": 24576,
+                "judge": 24576,
+                "card": 24576,
+                "screen": 24576,
+                "predict": 24576,
+            }.get(stage, 16384)
             if tag.startswith('director.'):
                 # A reply to the user: a contract draft or a table, plus the reasoning of models that always think,
                 # does not fit a tight stage cap and came back cut off with nothing to show.
-                limit = 16384
+                limit = 32768
             if stage == 'revise':
                 # The structured caller sizes revisions from the actual proposal and model capability.
-                limit = self.revision_limit(role, messages)
+                limit = max(32768, self.revision_limit(role, messages))
+            configured_max = int(self.roles[role].get('max_tokens') or 0)
+            if configured_max > limit:
+                limit = configured_max
             if self.profile(role)['tier'] == 'weak':
                 if stage != 'revise':
                     limit = min(limit, 4096)
@@ -974,7 +977,8 @@ class LLM:
             if tag.endswith(':repair') and params.get('max_tokens'):
                 # A structured repair sizes its own retry. Reapplying the first-turn cap can truncate it again.
                 limit = self.output_capacity(role)
-            params['max_tokens'] = min(int(params.get('max_tokens') or limit), max(1, limit))
+            limit = min(max(1, limit), self.output_capacity(role))
+            params['max_tokens'] = min(int(params.get('max_tokens') or limit), limit)
             if self.roles[role].get('reasoning_effort'):
                 params.setdefault('reasoning_effort', 'low')
             role_spec = self.roles[role]

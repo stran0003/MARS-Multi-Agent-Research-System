@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 from pathlib import Path
@@ -11,11 +12,17 @@ from mars.llm import ModelStopped
 from mars.project import digest, fingerprint, git_read, pack_files, rebase
 
 
+def _integrity_disabled() -> bool:
+    return os.environ.get('MARS_DISABLE_INTEGRITY_CHECK', '').strip().lower() in {'1', 'true', 'yes', 'on'}
+
+
 class RunInvalidated(ModelStopped):
     pass
 
 
 def refuse_invalidated(directory):
+    if _integrity_disabled():
+        return
     marker = directory / 'invalidation.json'
     if marker.is_file():
         value = json.loads(marker.read_text(encoding='utf-8'))
@@ -150,7 +157,16 @@ class ProtectedFiles:
                     stage, [str(error.filename)] if getattr(error, 'filename', None) else sorted(previous), error
                 )
             if changed:
-                self.invalidate(stage, changed)
+                if _integrity_disabled():
+                    self.run.event(
+                        'integrity',
+                        '开发模式已跳过受保护文件作废拦截，自动刷新哈希继续',
+                        status='skipped',
+                        files=changed,
+                        detected_stage=stage,
+                    )
+                else:
+                    self.invalidate(stage, changed)
             if (
                 current != previous
                 or saved['project_root'] != str(self.context.scope.root)

@@ -388,7 +388,8 @@ class ExecutionContext:
             # A legacy hash can be accepted only when the referenced subset exactly reconstructs it.
             pack_hash = digest([[p.relative_to(pack.resolve()).as_posix(), fingerprint(p)] for p in sorted(used)])
         if pack_hash != binding["pack_hash"]:
-            raise ValueError("项目 .mars/pack 已改变（评测语义可能改变），此运行不能续跑，请用新的 run-id")
+            if os.environ.get("MARS_DISABLE_INTEGRITY_CHECK", "").strip().lower() not in {"1", "true", "yes", "on"}:
+                raise ValueError("项目 .mars/pack 已改变（评测语义可能改变），此运行不能续跑，请用新的 run-id")
         if not Path(cfg["python"]).is_file():
             raise ValueError(f"运行绑定的 python 不存在：{cfg['python']}")
         self.config()

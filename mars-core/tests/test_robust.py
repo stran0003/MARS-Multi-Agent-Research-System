@@ -87,7 +87,7 @@ def test_repairs_receive_specific_error_current_field_and_candidates(memory_run,
     monkeypatch.setattr(run.llm, 'text', text)
     with pytest.raises(StructuredOutputError):
         run.llm.structured('strong', [], Revision.for_proposal(original), tag='step1.revise')
-    assert len(seen) == 3
+    assert len(seen) == 5
     repair = seen[-1][-1]['content']
     assert (
         'implementation_spec' in repair
@@ -252,7 +252,7 @@ def test_expired_step1_closes_out_into_real_evolution_without_budget_interrupt(r
     run, p, implementations = research
     run.save('step1/r0/proposals.json', [{'proposal': p, 'critiques': [], 'rebuttals': [], 'precheck': []}])
     run.save('step1/r0/debate.json', run.load('step1/r0/proposals.json'))
-    run.save('budget.json', {'used': {'step1_minutes': 60}})
+    run.save('budget.json', {'used': {'step1_minutes': 400}})
     result, waits = invoke_all(run, {'round': 0, 'auto_approve': True, 'contract_confirmed': True})
     assert result['result_level'] == 'acceptable' and not waits and implementations
     assert '因时长预算提前收尾' in run.path('events.jsonl').read_text()
@@ -342,7 +342,7 @@ def test_unattended_worker_resumes_checkpoints_with_a_persisted_cap(memory_run, 
     else:
         with pytest.raises(StructuredOutputError):
             worker.research(params, str(root), 'research')
-        assert len(calls) == 3 and jobs.status(identity, project_root=root)['auto_resumes'] == 2
+        assert len(calls) == 5 and jobs.status(identity, project_root=root)['auto_resumes'] == 4
 
 
 def test_interruption_summary_is_human_readable_and_detailed_error_remains_separate():
@@ -537,7 +537,7 @@ def test_strong_proposer_count_is_honored_with_one_analysis_direction(memory_run
 def test_optional_reproposal_failure_keeps_existing_families_running(research, monkeypatch, failure):
     run, p, implementations = research
     if failure == 'budget':
-        run.save('budget.json', {'used': {'step1_minutes': 100}})
+        run.save('budget.json', {'used': {'step1_minutes': 400}})
     elif failure == 'format':
 
         def broken(*a, **k):

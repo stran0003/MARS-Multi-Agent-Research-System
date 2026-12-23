@@ -13,11 +13,11 @@ from mars.model_errors import TRANSIENT_HTTP, configuration_failure, http_status
 from mars.osutil import disk_full
 
 RETRY_DEFAULTS = {
-    "step_retries": 2,
-    "step_retry_seconds": 1800,
+    "step_retries": 4,
+    "step_retry_seconds": 3600,
     "retry_backoff_seconds": 2,
-    "format_repairs": 2,
-    "auto_resume_attempts": 2,
+    "format_repairs": 4,
+    "auto_resume_attempts": 4,
 }
 
 

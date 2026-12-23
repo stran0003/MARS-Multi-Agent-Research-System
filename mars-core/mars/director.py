@@ -47,9 +47,9 @@ DEFAULT_BUDGET = {
     "routes": 2,
     "research_sources": 6,
     "debate_rounds": 2,
-    "repair_turns": 2,
-    "codingagent_minutes": 10,
-    "step1_minutes": 45,
+    "repair_turns": 4,
+    "codingagent_minutes": 30,
+    "step1_minutes": 360,
     "max_iterations_per_route": 10,
     "max_step1_rounds": 3,
     **RETRY_DEFAULTS,
@@ -300,7 +300,7 @@ def contract_draft(root: Path, args: dict, *, default_goals: bool = True) -> dic
         k: v for k, v in budget.items() if k in ("hours", "evaluations", "training_steps", "tokens") and v is not None
     }
     if not limits:
-        budget["hours"] = 24
+        budget["hours"] = 72
     if any(not finite(v) or v <= 0 for v in limits.values()) or any(
         not finite(v) or v < 0 or v == 0 and k not in ("research_sources", "repair_turns", *RETRY_DEFAULTS)
         for k, v in budget.items()

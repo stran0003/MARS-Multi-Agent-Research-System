@@ -45,12 +45,13 @@ const studyLimits = [
   ['screen_steps', '筛选训练轮数 (epoch)', 'Screen epochs', 10],
   ['verify_steps', '复验训练轮数 (epoch)', 'Verify epochs', 20],
   ['seed_count', '筛选随机种子数', 'Screen seed count', 1],
-  ['codingagent_minutes', '每轮编码限时（分钟）', 'Coding minutes / gen', 20],
+  ['codingagent_minutes', '每轮编码限时（分钟）', 'Coding minutes / gen', 30],
+  ['step1_minutes', '调研总时限（分钟）', 'Survey limit (min)', 360],
 ] as const;
 
 const flatBudgetKeys = new Set([
   'proposers', 'routes', 'max_iterations_per_route', 'max_step1_rounds',
-  'max_rounds', 'max_families', 'codingagent_minutes',
+  'max_rounds', 'max_families', 'codingagent_minutes', 'step1_minutes',
 ]);
 
 function NewStudy({pid, run, open, t}: Props) {
@@ -102,6 +103,8 @@ function NewStudy({pid, run, open, t}: Props) {
       targets: {gates: activeGates},
       budget: {
         ...flatBudget,
+        hours: 72,
+        repair_turns: 4,
         screen: {steps: screenSteps, seeds, margin_floor: 0},
         verify: {steps: verifySteps, seed: seeds[0], seeds: [seeds[0]]},
       },

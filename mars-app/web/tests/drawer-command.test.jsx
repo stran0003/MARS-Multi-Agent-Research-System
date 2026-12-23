@@ -50,7 +50,7 @@ test('study review and submission share numeric limits and both switches', async
   change(find({rows: 3}), 'Improve');
   change(find({rows: 6}), '  First  \n  \nSecond\n');
   const numbers = find({className: 'wb-study-grid'}).findAllByType('input').filter(i => i.props.type === 'number');
-  expect(numbers.map(i => Number(i.props.value))).toEqual([2,3,5,3,15,9,10,20,1,20]);
+  expect(numbers.map(i => Number(i.props.value))).toEqual([2,3,5,3,15,9,10,20,1,30,360]);
   numbers.forEach((i, index) => {
     expect(i.props.min).toBe(1);
     change(i, String(index === 8 ? 2 : index + 4));
@@ -69,7 +69,7 @@ test('study review and submission share numeric limits and both switches', async
     constraints: ['First', 'Second'],
     budget: {
       proposers: 4, routes: 5, max_iterations_per_route: 6, max_step1_rounds: 7, max_rounds: 8, max_families: 9,
-      codingagent_minutes: 13,
+      codingagent_minutes: 13, step1_minutes: 14, hours: 72, repair_turns: 4,
       screen: {steps: 10, seeds: [20260903, 20260904], margin_floor: 0},
       verify: {steps: 11, seed: 20260903, seeds: [20260903]},
     },

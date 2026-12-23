@@ -236,7 +236,7 @@ class Budget:
 
     def snapshot(self) -> dict:
         controls = read(self.run.run_dir)
-        limits = {"hours": 24, "step1_minutes": 45, **self.run.contract.get("budget", {}), **controls.get("budget", {})}
+        limits = {"hours": 72, "step1_minutes": 360, **self.run.contract.get("budget", {}), **controls.get("budget", {})}
         limits = {key: value for key, value in limits.items() if value is not None}
         ledger = read(self.run.run_dir, "budget.json")
         used = dict(ledger.get("used", {}))

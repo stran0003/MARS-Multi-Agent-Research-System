@@ -28,11 +28,19 @@ test('editable and pending contract cards show bilingual access and unrecognized
       assert.ok(text.includes(h.t('外部调研：关闭')));
       assert.ok(text.includes(h.t('项目已禁止外部调研，约定开启无效')));
       assert.ok(text.includes(`offline_mode · ${h.t('未识别、不会生效')}`));
-      const select = nodes(view.tree).find((node) => node.type === 'select' && node.props.value === 'false');
-      assert.equal(select.props.disabled, true);
+      const control = nodes(view.tree).find(node => node.type?.name === 'ExternalPapers');
+      assert.equal(control.props.disabled, true);
+      assert.equal(control.props.value, undefined);
       assert.equal(changes.length, 0);
     }
   }
+});
+
+test('a project restriction is explained even if the draft already opted out', async () => {
+  const h = harness({ api: { declaration: async () => ({ datasets: [], external_research: false }) } });
+  const view = await h.mount(h.load('components/ResearchContract.tsx').ContractCard,
+    { contract: { ...contract, external_research: false }, onChange() {} });
+  assert.ok(visibleText(view.html()).includes('项目已禁止外部调研'));
 });
 
 test('the access switch edits a boolean and zero remains selectable in the source budget', async () => {
@@ -40,8 +48,13 @@ test('the access switch edits a boolean and zero remains selectable in the sourc
   let changed;
   const view = await h.mount(h.load('components/ResearchContract.tsx').ContractCard,
     { contract, onChange: (value) => { changed = value; } });
-  const select = nodes(view.tree).find((node) => node.type === 'select' && node.props.value === 'true');
-  select.props.onChange({ target: { value: 'false' } });
+  const control = nodes(view.tree).find(node => node.type?.name === 'ExternalPapers');
+  assert.equal(control.props.value, 'model');
+  control.props.onChange(4);
+  assert.equal(changed.external_papers, 4);
+  assert.equal(changed.external_research, true);
+  control.props.onChange(undefined);
+  assert.equal(changed.external_papers, undefined);
   assert.equal(changed.external_research, false);
   const budget = nodes(view.tree).find((node) => node.type === 'input' && node.props.value === 6);
   assert.equal(budget.props.min, 0);

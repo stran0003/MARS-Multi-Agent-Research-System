@@ -79,8 +79,8 @@ try {
   await dialog.getByText('确认并启动').waitFor();
   await page.keyboard.press('Escape');
   await page.keyboard.press('Control+k');
-  await frame.locator('.command-input input').waitFor();
-  await frame.locator('.command-input input').press('Control+k');
+  await frame.locator('.command-input textarea').waitFor();
+  await frame.locator('.command-input textarea').press('Control+k');
   await dialog.waitFor({state:'hidden'});
   await click('设置');
   await dialog.getByText('项目管理',{exact:true}).click();

@@ -6,13 +6,36 @@ body { overflow: auto; font-variant-numeric: tabular-nums; }
 #root .command-bar[data-panel] { position: static; width: 100%; height: 100dvh; max-height: none; transform: none; box-shadow: none; border: none; border-radius: 0; opacity: 1 !important; }
 #root .command-bar .command-output { height: auto; flex: 1; }
 #root .director-tools, #root .dialogue-grip, #root .dialogue-actions button:last-child { display: none; }
-#root .command-input { display: grid; grid-template-columns: minmax(0, 1fr) auto; flex: none; }
-#root .command-input input, #root .dialogue-target { width: 100%; min-width: 0; max-width: 100%; grid-column: 1; }
-#root .command-bar[data-panel="collapsed"] .command-input { grid-template-columns: minmax(0, 1fr) auto auto; }
-#root .command-bar[data-panel="collapsed"] .command-input input { grid-column: 1 / 3; }
-@media (max-width: 420px) {
-  #root .command-bar[data-panel] .command-input input, #root .command-input button[type="submit"] { grid-column: 1 / -1; }
+#root .command-input { display: grid; grid-template-columns: minmax(0, 1fr) auto; flex: none; align-items: end; }
+.command-toolbar { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+#root .dialogue-target { flex: 1; min-width: 100px; max-width: 100%; }
+.command-toolbar button { padding: 5px 10px; font-size: 12px; }
+.command-toolbar .template-tab-hint { border-radius: 999px; color: var(--accent); background: var(--accent-soft); margin-left: auto; }
+.command-input textarea {
+  field-sizing: content;
+  width: 100%; min-width: 0; min-height: calc(3lh + 18px); max-height: calc(4lh + 18px);
+  padding: 8px 10px; resize: none; overflow-wrap: anywhere; border-radius: 10px;
 }
+.command-input textarea:placeholder-shown { max-height: max(4lh, 35dvh); }
+.command-input textarea::placeholder { color: var(--muted); opacity: .86; }
+.command-approval.stack { gap: 8px; }
+.command-approval .link-button { align-self: flex-start; }
+.contract-summary.stack { gap: 4px; line-height: 1.55; overflow-wrap: anywhere; background: var(--accent-soft); border-color: var(--border-soft); border-radius: 12px; }
+.contract-summary p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.contract-launch, .contract-card .target-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; }
+.contract-launch label { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 5px; }
+.contract-launch :is(input, select), .contract-card :is(input, select, textarea, label) { min-width: 0; max-width: 100%; }
+.contract-card { min-width: 0; margin: 0; padding: 14px; border: 1px solid var(--border); border-radius: 12px; }
+.contract-card .target-grid, .contract-access, .contract-advanced { padding-top: 12px; border-top: 1px solid var(--border-soft); }
+.contract-advanced > summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+.contract-advanced > * + * { margin-top: 10px; }
+.contract-card .inline-check, .external-papers .inline-check {
+  display: inline-flex; flex-direction: row; align-items: center; gap: 8px; width: fit-content;
+  justify-self: start; align-self: center; justify-content: flex-start;
+}
+.inline-check input[type="checkbox"] { flex: none; width: auto; margin: 0; }
+.contract-card .external-papers input[type="number"] { width: 6em; flex: none; }
+.contract-access .stack { gap: 4px; }
 @media(max-width: 620px) {
   .app-utility { padding: 12px; }
   .app-utility .project-tiles { grid-template-columns: 1fr; }

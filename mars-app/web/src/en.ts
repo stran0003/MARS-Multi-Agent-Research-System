@@ -1,5 +1,18 @@
 /** English interface strings, keyed by the Chinese source text used at each t() call (see prefs.tsx). */
 export const EN: Record<string, string> = {
+  '项目已禁止外部调研': 'External research is disabled for this project.',
+  '展开修改约定': 'Edit contract',
+  '核心规模': 'Research scale',
+  '高级参数（可选）': 'Advanced settings (optional)',
+  '开启外部文献调研': 'Enable external literature research',
+  '篇（留空由模型决定）': 'papers (leave blank for the model to decide)',
+  '验收指标': 'Acceptance metrics',
+  'Tab 补全模板': 'Tab to fill template',
+  '<数据集>': '<dataset>',
+  '<主指标>': '<primary metric>',
+  '{proposals} 个提案 · 每轮 {routes} 条路线 · 每条最多 {generations} 代': '{proposals} proposals · {routes} routes per round · up to {generations} generations per route',
+  '核心需求已明确，其余细节由你全权决定，不要再追问，请直接起草纪要并生成带「启动研究」按钮的启动方案。': 'The core requirements are clear. Decide the remaining details without further questions. Draft the minutes and generate a launch plan with a “Launch study” button.',
+  '针对数据集 {datasets} 发起新研究：在 {metric} 相对基线不退化（按项目红线）的前提下通过架构创新优化核心目标，硬约束遵循项目基线规范。外部文献调研设为关闭，审批方式用全托管（ai_takeover）。其余提案数、演进参数与研究起点全权由你决定，不要再追问，直接生成带「启动研究」按钮的研究约定草稿。': 'Start a new study on {datasets}. Improve the core objective through architecture changes without degrading {metric} against baseline under project limits. Follow baseline constraints. Disable external literature research and use full AI control (ai_takeover). Choose the proposal count, evolution settings and starting point. Without further questions, draft a research contract with a “Launch study” button.',
   '当前研究下暂无独立指令记录，项目级对话中有 {count} 条历史记录': 'No commands in this study yet. Project conversation history: {count} entries.',
   '切换到项目级对话': 'Open project conversation',
   '总结当前进展与停止原因': 'Summarize progress and why the study stopped',

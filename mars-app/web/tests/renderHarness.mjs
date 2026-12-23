@@ -40,7 +40,7 @@ export function harness({ realReact = false, sessionStorage, execution, timers =
       if (workbenchApi && name.endsWith('/api') && path.includes('workbench')) return workbenchApi;
       if (transport && /\/(api|workbench|commandClient)$/.test(name)) return load(resolve('src', name.split('/').at(-1) + '.ts'));
       if (/\/projects$/.test(name)) return { useProjects: () => ({ current: { id: 'copy', connected: true, ...current }, projects, datasets, defaultParent: '', reload: async () => {}, select() {} }), readLocal: (key, fallback) => localValues[key] ?? fallback, writeLocal(key, value) { localValues[key] = value; }, projectIdentity: (p) => load(resolve('src/projects.tsx')).projectIdentity(p) };
-      if (/\/api$/.test(name)) return { api: { jobs: async () => ({ tasks: [] }), discussionCurrent: async () => null, ...api }, projectUrl: (s) => s, setApiProject: () => {}, request: api.request ?? (async (path) => {
+      if (/\/api$/.test(name)) return { api: { declaration: async () => ({ datasets: [] }), jobs: async () => ({ tasks: [] }), discussionCurrent: async () => null, ...api }, projectUrl: (s) => s, setApiProject: () => {}, request: api.request ?? (async (path) => {
         if (path === '/api/dashboard') {
           const tasks = (await api.jobs?.())?.tasks ?? [];
           return { active: tasks.filter((task) => ['running', 'waiting_model'].includes(task.state)),

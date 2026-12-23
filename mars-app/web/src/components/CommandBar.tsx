@@ -2,7 +2,8 @@ import { DatasetPicker } from './Datasets';
 import { setup, type Dataset } from '../projectSetup';
 import { formatNumber, formatDuration } from '../format';
 import { publicText } from '../vocabulary';
-import type { RunSummary } from '../api';
+import { reviewContract } from '../payload';
+import type { Declaration, RunSummary } from '../api';
 import { ActivityStream } from './ActivityStream';
 import { OnboardingTask } from './ProjectReadiness';
 import { Fragment, createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type PointerEvent as ReactPointerEvent } from 'react';
@@ -12,7 +13,7 @@ import { commands, reports, type CommandRecord, type CommandResult, type Control
 import { useProjects, readLocal, writeLocal } from '../projects';
 import { useT } from '../prefs';
 import { ChartView } from './ChartView';
-import { ContractCard, ExternalPapers, ResearchAccess } from './ResearchContract';
+import { ContractCard, ExternalPapers, ResearchAccess, researchBudgetValue } from './ResearchContract';
 import { ErrorNote, errorText } from './ui';
 import { useExecutionEnvironment, ExecutionEnvironmentPicker } from './ExecutionEnvironment';
 import { api, type Artifact, type Task, type DiscussionState, type ResearchContract } from '../api';
@@ -103,6 +104,7 @@ function startHint(execution: ReturnType<typeof useExecutionEnvironment>, name: 
 
 export function CommandApproval({ id, result, studyId, onDone }: { id: string; result: CommandResult; studyId?: string; onDone: () => void }) {
   const t = useT();
+  const [editing, setEditing] = useState(false);
   const [contract, setContract] = useState(result.args);
   const [name, setName] = useState(studyId || `research-${id.replace('job-', '')}`);
   const [busy, setBusy] = useState(false);
@@ -120,11 +122,13 @@ export function CommandApproval({ id, result, studyId, onDone }: { id: string; r
     catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   };
-  return <div className="stack">{error && <ErrorNote error={error} />}
+  return <div className="stack command-approval">{error && <ErrorNote error={error} />}
     {result.action === 'task' && result.confirmation && <TaskConfirmation plan={result.confirmation} disabled={busy} onConfirm={confirm} />}
     {result.action === 'control' && result.control && <ControlConfirmation plan={result.control} disabled={busy} onConfirm={confirm} />}
-    {result.action === 'research' && <><ContractCard contract={contract} onChange={setContract} disabled={busy} />
-      <label>{t('运行 id')}<input readOnly={Boolean(studyId)} value={name} onChange={(e) => setName(e.target.value)} /></label><ExecutionEnvironmentPicker selection={execution} disabled={busy} />
+    {result.action === 'research' && <>
+      {editing ? <ContractCard contract={contract} onChange={setContract} disabled={busy} /> : <ContractSummary contract={contract} />}
+      <button type="button" className="link-button" aria-expanded={editing} onClick={() => setEditing(!editing)}>{t(editing ? '收起修改' : '展开修改约定')}</button>
+      <div className="contract-launch"><label>{t('运行 id')}<input readOnly={Boolean(studyId)} value={name} onChange={(e) => setName(e.target.value)} /></label><ExecutionEnvironmentPicker selection={execution} disabled={busy} /></div>
       <button type="button" className="primary" disabled={busy || !!disabledReason} onClick={confirm}>{t('启动研究')}</button>
       {disabledReason && <small role="status">{t(disabledReason)}</small>}</>}
   </div>;
@@ -181,8 +185,13 @@ const PLACE = 'mars.dialogue.place';
 
 /** One earlier exchange with the director, read from the project's saved instruction records. */
 /** What the director drafted, in a few lines; the full form opens only when the user wants to change something. */
+const ProjectDeclaration = createContext<Declaration | null>(null);
+
 function ContractSummary({ contract }: { contract: ResearchContract }) {
   const t = useT();
+  const declaration = useContext(ProjectDeclaration);
+  const count = contract.targets?.datasets?.length ?? declaration?.default_datasets?.length ?? declaration?.datasets?.length ?? 0;
+  const access = reviewContract(contract, declaration?.external_research);
   const gates = (contract.targets?.gates ?? []).map((gate) => {
     const name = gate.metric ?? gate.check ?? gate.field ?? '';
     const limit = gate.max_worse !== undefined ? `${t('最多允许劣化')} ${gate.max_worse}` : gate.max !== undefined ? `≤ ${gate.max}` : gate.min !== undefined ? `≥ ${gate.min}` : '';
@@ -190,8 +199,12 @@ function ContractSummary({ contract }: { contract: ResearchContract }) {
   }).filter(Boolean);
   return <div className="contract-summary stack">
     <strong>{contract.title || t('研究约定')}</strong>
-    <p>{contract.objective}</p>
-    <div className="small muted">{gates.length > 0 && <span>{t('验收')}：{gates.join('；')}　</span>}<span>{contract.targets?.datasets?.length ?? 0} {t('份数据')}</span>　<span>{t('外部调研')}：{t(contract.external_papers === 0 || contract.external_research === false ? '关闭' : '开启')}</span></div>
+    <p title={contract.objective}>{contract.objective}</p>
+    <div className="small muted">{gates.length > 0 && <span>{t('验收')}：{gates.join('；')}　</span>}<span>{count} {t('份数据')}</span>　<span>{t('外部调研')}：{t(access.external_research ? '开启' : '关闭')}</span></div>
+    <div className="small">{t('{proposals} 个提案 · 每轮 {routes} 条路线 · 每条最多 {generations} 代', {
+      proposals: researchBudgetValue(contract.budget, 'proposers'), routes: researchBudgetValue(contract.budget, 'routes'),
+      generations: researchBudgetValue(contract.budget, 'max_iterations_per_route'),
+    })}</div>
   </div>;
 }
 
@@ -267,13 +280,14 @@ export function CommandBar({ page, objectId, run, runs, embedded }: { embedded?:
   const draft = page === 'research-new';
   const papersKey = 'mars.external-papers.' + current?.id + '.' + objectId;
   const [papers, setPapers] = useState(() => readLocal<ResearchContract['external_papers'] | 'auto' | null>(papersKey, null));
-  const [allowExternal, setAllowExternal] = useState(true);
+  const [declaration, setDeclaration] = useState<Declaration | null>(null);
+  const allowExternal = declaration?.external_research !== false;
   useEffect(() => {
-    if (!draft) return;
     let active = true;
-    api.declaration().then(value => { if (active) setAllowExternal(value.external_research !== false); }, () => {});
+    setDeclaration(null);
+    api.declaration().then(value => { if (active) setDeclaration(value); }, () => {});
     return () => { active = false; };
-  }, [draft, current?.id]);
+  }, [current?.id]);
   const draftPapers = !allowExternal || papers === 'auto' ? undefined : papers ?? (result?.action === 'research' ? result.args.external_papers : undefined);
   const targetId = draft ? objectId : chosenRun === '' ? '' : chosenRun && (runs === null || options.some(item => item.id === chosenRun)) ? chosenRun : defaultId;
   const [savedText, saveText] = useSessionValue(current?.id && 'mars.command.draft.' + current.id + '.' + (targetId ?? ''));
@@ -354,7 +368,7 @@ export function CommandBar({ page, objectId, run, runs, embedded }: { embedded?:
     finally { if (alive.current) setBusy(false); }
   };
   const examples = commandExamples(page, run?.state);
-  const input = useRef<HTMLInputElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
   const context = draft ? { page: 'study-draft', object: targetId } : targetId ? { page: 'run', object: targetId } : chosenRun === '' || onRun ? { page: 'list' } : { page, ...(objectId ? { object: objectId } : {}) };
   const issue = async (original = text, extra: Record<string, unknown> = {}) => {
     cancelled.current = false;
@@ -462,8 +476,25 @@ export function CommandBar({ page, objectId, run, runs, embedded }: { embedded?:
     return () => { live = false; };
   }, [empty, targetId, draft, current?.id]);
   const talking = discussing && discussion?.status !== 'confirmed';
-  const hint = talking ? '和主控讨论这次研究' : draft ? '从研究目标、想法或方案开始' : '问进展、下指令，或说说想做的研究';
-  const placeholder = embedded ? t({ zh: hint, en: talking ? 'Discuss this study' : 'Ask a question or give a command' }) : t(hint);
+  const canComplete = !busy && !current?.demo && !text.trim();
+  const template = talking
+    ? t('核心需求已明确，其余细节由你全权决定，不要再追问，请直接起草纪要并生成带「启动研究」按钮的启动方案。')
+    : t('针对数据集 {datasets} 发起新研究：在 {metric} 相对基线不退化（按项目红线）的前提下通过架构创新优化核心目标，硬约束遵循项目基线规范。外部文献调研设为关闭，审批方式用全托管（ai_takeover）。其余提案数、演进参数与研究起点全权由你决定，不要再追问，直接生成带「启动研究」按钮的研究约定草稿。', {
+      datasets: declaration?.default_datasets?.join(', ') || declaration?.datasets?.join(', ') || t('<数据集>'),
+      metric: declaration?.metrics?.primary || t('<主指标>'),
+    });
+  const completing = useRef(false);
+  useEffect(() => {
+    if (!completing.current) return;
+    completing.current = false;
+    input.current?.focus();
+    input.current?.setSelectionRange(text.length, text.length);
+  }, [text]);
+  const completeTemplate = () => {
+    completing.current = true;
+    setText(template);
+  };
+
   useEffect(() => {
     const output = stream.current;
     const content = output?.firstElementChild;
@@ -518,6 +549,7 @@ export function CommandBar({ page, objectId, run, runs, embedded }: { embedded?:
       <div className="actions dialogue-actions">
         <button type="button" className="link-button" disabled={busy} title={t('另起一段对话：之前的内容留在这里，但不再带给主控')} onClick={() => act(async () => { const value = await commands.newConversation(targetId ?? ''); if (alive.current) { setStarted(value.started); setResult(null); setInstruction(''); setReloads((n) => n + 1); } })}>{t('新对话')}</button>
         <button type="button" className="link-button" onClick={() => setPanel(panel === 'full' ? 'open' : 'full')}>{t(panel === 'full' ? '还原' : '全屏')}</button></div></>}
+    <ProjectDeclaration.Provider value={declaration}>
     {(expanded || error || pending) && <div className="command-output" ref={stream} aria-live="polite">
       <div className="stack dialogue-messages">
       {empty && <div className="dialogue-empty stack">
@@ -551,7 +583,7 @@ export function CommandBar({ page, objectId, run, runs, embedded }: { embedded?:
         {result.action === 'onboard' && <OnboardingTask id={result.job_id} />}
         {result.action === 'research' && !draft && !confirmed && <><strong>{t('建议新建研究')}</strong>{editing ? <ContractCard contract={result.args} onChange={(args) => setResult({ ...result, args })} disabled={busy} /> : <ContractSummary contract={result.args} />}
           <button type="button" className="link-button" onClick={() => setEditing(!editing)}>{t(editing ? '收起修改' : '修改约定')}</button>
-          <label>{t('运行 id')}<input readOnly={draft} value={name} onChange={(e) => setName(e.target.value)} /></label><ExecutionEnvironmentPicker selection={execution} disabled={busy} />
+          <div className="contract-launch"><label>{t('运行 id')}<input readOnly={draft} value={name} onChange={(e) => setName(e.target.value)} /></label><ExecutionEnvironmentPicker selection={execution} disabled={busy} /></div>
           <button type="button" className="primary" disabled={busy || !!disabledReason} onClick={confirm}>{t('启动研究')}</button>
           {disabledReason && <small role="status">{t(disabledReason)}</small>}</>}
         {result.action === 'task' && result.confirmation?.consumes_compute && !confirmed && <TaskConfirmation plan={result.confirmation} onConfirm={confirm} disabled={busy} />}
@@ -574,22 +606,37 @@ export function CommandBar({ page, objectId, run, runs, embedded }: { embedded?:
       {pending?.task && <ActivityStream objectId={pending.task.id} active compact />}
       </div>
     </div>}
+    </ProjectDeclaration.Provider>
     {!expanded && result && <button className="command-collapsed" type="button" onClick={() => setPanel('open')}>
       <span>{task?.title || instruction || t('指令结果')}</span><span className="small muted">{(result && task?.result_summary) || t('展开')} ↑</span></button>}
     {focused && !busy && !talking && <div className="command-examples actions">{examples.map((example) => <button type="button" key={example} onPointerDown={(e) => e.preventDefault()} onClick={() => { setText(t(example)); input.current?.focus(); }}>{t(example)}</button>)}</div>}
     {datasetOpen && <div className="command-extra stack"><DatasetPicker factor={null} names={datasetRows.map((r) => r.name)} metadata={datasetRows} value={datasetNames} onChange={setDatasetNames} /><button type="button" onClick={() => { setText(`${text} ${datasetNames.join(', ')}`.trim()); setDatasetOpen(false); input.current?.focus(); }}>{t('插入数据集')}</button></div>}
     <form className="command-input" onSubmit={(e) => { e.preventDefault(); if (text.trim() && !busy && !loadingTarget && !current?.demo) void (talking ? talk() : act(() => issue())); }}>
-      <select className="dialogue-target" aria-label={t('对话对象')} title={t('这句话是对谁说的')}
-        disabled={draft || busy || Boolean(saying)} value={targetId || ''} onChange={e => setChosenRun(e.target.value)}>
-        {draft && <option value={objectId}>{t('新建研究')}</option>}
-        {loadingTarget && <option value="" disabled>{t('正在读取…')}</option>}
-        {onRun && objectId && !options.some(item => item.id === objectId) && <option value={objectId}>{t('研究')} · {run?.title || objectId}</option>}
-        {!draft && options.map(item => <option key={item.id} value={item.id}>{t('研究')} · {item.title || item.id} · {item.id}</option>)}
-        {!draft && !loadingTarget && <option value="">{t('项目')} · {current?.name}</option>}
-      </select>
-      {!expanded && <button type="button" onClick={() => setPanel('open')}>{t('对话记录')}</button>}
-      <button type="button" aria-pressed={datasetOpen} onClick={() => setDatasetOpen(!datasetOpen)}>{t('数据集')}</button>
-      <input ref={input} onFocus={() => setFocused(true)} aria-label={t('输入指令')} placeholder={placeholder} value={text} onChange={(e) => setText(e.target.value)} disabled={busy} readOnly={current?.demo} />
+      <div className="command-toolbar">
+        <select className="dialogue-target" aria-label={t('对话对象')} title={t('这句话是对谁说的')}
+          disabled={draft || busy || Boolean(saying)} value={targetId || ''} onChange={e => setChosenRun(e.target.value)}>
+          {draft && <option value={objectId}>{t('新建研究')}</option>}
+          {loadingTarget && <option value="" disabled>{t('正在读取…')}</option>}
+          {onRun && objectId && !options.some(item => item.id === objectId) && <option value={objectId}>{t('研究')} · {run?.title || objectId}</option>}
+          {!draft && options.map(item => <option key={item.id} value={item.id}>{t('研究')} · {item.title || item.id} · {item.id}</option>)}
+          {!draft && !loadingTarget && <option value="">{t('项目')} · {current?.name}</option>}
+        </select>
+        {!expanded && <button type="button" onClick={() => setPanel('open')}>{t('对话记录')}</button>}
+        <button type="button" aria-pressed={datasetOpen} onClick={() => setDatasetOpen(!datasetOpen)}>{t('数据集')}</button>
+        {canComplete && <button type="button" className="template-tab-hint" onClick={completeTemplate}>{t('Tab 补全模板')}</button>}
+      </div>
+      <textarea ref={input} rows={3} onFocus={() => setFocused(true)} aria-label={t('输入指令')}
+        placeholder={canComplete ? template : ''} value={text} onChange={(e) => setText(e.target.value)}
+        disabled={busy} readOnly={current?.demo} onKeyDown={e => {
+          if (e.nativeEvent.isComposing || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;
+          if (e.key === 'Tab' && canComplete) {
+            e.preventDefault();
+            completeTemplate();
+          } else if (e.key === 'Enter') {
+            e.preventDefault();
+            e.currentTarget.form?.requestSubmit();
+          }
+        }} />
       <button type="submit" className="primary" disabled={busy || loadingTarget || !text.trim() || current?.demo}>{t(busy ? '正在生成…' : '发送')}</button>
     </form>
   </section>;

@@ -75,8 +75,62 @@ function commands(history, options = {}, api = {}) {
   const h = harness({realReact: true, workbench: {job: async () => null}, ...options,
     api: {commands: {history, conversation: async () => ({started: 0})}, ...api}});
   const { CommandBar } = h.load('components/CommandBar.tsx');
-  return (id = 'one') => mount(<CommandBar embedded page="run" objectId={id} runs={[{id:'one'}, {id:'two'}]} />);
+  return (id = 'one', options) => mount(<CommandBar embedded page="run" objectId={id} runs={[{id:'one'}, {id:'two'}]} />, options);
 }
+
+test('pending research stays compact and retains edits when folded', async () => {
+  const args = {title: 'Plan', objective: 'Goal', targets: {gates: []}, constraints: [], budget: {routes: 4}, approval_mode: 'key_nodes'};
+  await commands(async () => [{...record, state: 'awaiting_approval', result: {action: 'research', args}}])();
+  expect(content()).toContain('每轮 4 条路线');
+  expect(view.root.findAllByType('fieldset')).toHaveLength(0);
+  await act(async () => button('展开修改约定').props.onClick());
+  const card = view.root.findByType('fieldset');
+  expect(card.findAllByProps({className: 'external-papers'})).toHaveLength(1);
+  expect(card.findAllByType('select').some(node => ['true', 'false'].includes(node.props.value))).toBe(false);
+  const advanced = find({className: 'contract-advanced'});
+  expect(advanced.props.open).toBeFalsy();
+  expect(advanced.findAllByType('summary').map(node => node.children[0])).toContain('记忆配额');
+  change(card.findByProps({value: 'Plan'}), 'Edited');
+  act(() => button('收起修改').props.onClick());
+  expect(content()).toContain('Edited');
+  expect(view.root.findAllByType('fieldset')).toHaveLength(0);
+});
+
+test('Tab and click insert the project template and Enter respects composition and line breaks', async () => {
+  const focus = vi.fn(), setSelectionRange = vi.fn();
+  const declaration = async () => ({datasets: ['other'], default_datasets: ['sample'], metrics: {primary: 'score'}});
+  await commands(async () => [], {}, {declaration})('one', {createNodeMock: node =>
+    node.type === 'textarea' ? {focus, setSelectionRange} : null});
+  const input = () => find({'aria-label': '输入指令'});
+  const template = input().props.placeholder;
+  expect(template).toMatch(/sample.*score.*ai_takeover/);
+  expect(input().props.rows).toBe(3);
+  const requestSubmit = vi.fn(), preventDefault = vi.fn();
+  const press = (key, extra = {}) => act(() => input().props.onKeyDown({
+    key, preventDefault, nativeEvent: {}, currentTarget: {form: {requestSubmit}}, ...extra,
+  }));
+  press('Tab');
+  expect(preventDefault).toHaveBeenCalledOnce();
+  expect(input().props.value).toBe(template);
+  expect(button('Tab 补全模板')).toBeUndefined();
+  press('Tab');
+  press('Enter', {shiftKey: true});
+  press('Enter', {nativeEvent: {isComposing: true}});
+  expect(preventDefault).toHaveBeenCalledOnce();
+  expect(requestSubmit).not.toHaveBeenCalled();
+  press('Enter');
+  expect(requestSubmit).toHaveBeenCalledOnce();
+  change(input(), '');
+  act(() => button('Tab 补全模板').props.onClick());
+  expect(input().props.value).toBe(template);
+  expect(focus).toHaveBeenCalledTimes(2);
+  expect(setSelectionRange).toHaveBeenLastCalledWith(template.length, template.length);
+});
+
+test('missing declaration falls back to generic English template fields', async () => {
+  await commands(async () => [], {lang: 'en'}, {declaration: async () => { throw Error('offline'); }})();
+  expect(view.root.findByType('textarea').props.placeholder).toMatch(/<dataset>.*<primary metric>/);
+});
 
 test('empty study offers prompts and project history, restoring scope and separate drafts after remount', async () => {
   const values = new Map();

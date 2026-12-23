@@ -28,7 +28,7 @@ test('question renders actual Markdown and citations in command output and task 
     const c = clients([question]); c.api.commands = { issue: async () => answer };
     const h = harness({ lang, ...c });
     const mounted = await h.mount(h.load('components/CommandBar.tsx').CommandBar, { page: 'home' });
-    nodes(mounted.tree).find((n) => n.type === 'input' && n.props.type !== 'range').props.onChange({ target: { value: 'Read evidence' } });
+    nodes(mounted.tree).find((n) => n.type === 'textarea').props.onChange({ target: { value: 'Read evidence' } });
     await mounted.update();
     await nodes(mounted.tree).find((n) => n.type === 'form').props.onSubmit({ preventDefault() {} });
     await mounted.update();
@@ -81,7 +81,7 @@ test('the dialogue stays open across navigation, collapses on request and can re
   config.api.commands = { issue: async () => command };
   const h = harness(config);
   const view = await h.mount(h.load('components/CommandBar.tsx').CommandBar, { page: 'home' });
-  nodes(view.tree).find(n => n.type === 'input' && n.props.type !== 'range').props.onChange({ target: { value: 'Read evidence' } });
+  nodes(view.tree).find(n => n.type === 'textarea').props.onChange({ target: { value: 'Read evidence' } });
   await view.update();
   await nodes(view.tree).find(n => n.type === 'form').props.onSubmit({ preventDefault() {} });
   await view.update();
@@ -120,7 +120,7 @@ test('a slow instruction shows its text, real stage, elapsed time and cancellati
       progress = update; update.onTask(running); return new Promise((resolve) => { finish = resolve; });
     } } }, workbench: { job: async () => ({ ...running, state: 'completed', result: final }) } });
     const mounted = await h.mount(h.load('components/CommandBar.tsx').CommandBar, { page: 'home' });
-    nodes(mounted.tree).find((n) => n.type === 'input' && n.props.type !== 'range').props.onChange({ target: { value: 'Plot observations' } });
+    nodes(mounted.tree).find((n) => n.type === 'textarea').props.onChange({ target: { value: 'Plot observations' } });
     await mounted.update();
     nodes(mounted.tree).find((n) => n.type === 'form').props.onSubmit({ preventDefault() {} });
     await mounted.update();
@@ -141,7 +141,7 @@ test('cancel in the result panel stops its own background job', async () => {
     update.onTask(running); return new Promise((_resolve, fail) => { reject = fail; });
   } } }, workbench: { stop: async (job) => { stopped.push(job); reject(new Error('已取消')); } } });
   const mounted = await h.mount(h.load('components/CommandBar.tsx').CommandBar, { page: 'home' });
-  nodes(mounted.tree).find((n) => n.type === 'input' && n.props.type !== 'range').props.onChange({ target: { value: 'Plot observations' } }); await mounted.update();
+  nodes(mounted.tree).find((n) => n.type === 'textarea').props.onChange({ target: { value: 'Plot observations' } }); await mounted.update();
   nodes(mounted.tree).find((n) => n.type === 'form').props.onSubmit({ preventDefault() {} }); await mounted.update();
   const progress = nodes(mounted.tree).find((n) => n.type?.name === 'OperationProgress');
   await progress.props.onCancel(); await mounted.update();
@@ -189,13 +189,13 @@ test('command focus gives short page-specific examples that fill the input', asy
   const h = harness();
   const { CommandBar } = h.load('components/CommandBar.tsx');
   const view = await h.mount(CommandBar, { page: 'run', objectId: 'research' });
-  nodes(view.tree).find((n) => n.type === 'input' && n.props['aria-label'] === '输入指令').props.onFocus();
+  nodes(view.tree).find((n) => n.type === 'textarea' && n.props['aria-label'] === '输入指令').props.onFocus();
   await view.update();
   const example = nodes(view.tree).find((n) => n.type === 'button' && n.props.children === '目前调研了哪些内容');
   assert.ok(example);
   example.props.onClick();
   await view.update();
-  assert.equal(nodes(view.tree).find((n) => n.type === 'input' && n.props['aria-label'] === '输入指令').props.value, '目前调研了哪些内容');
+  assert.equal(nodes(view.tree).find((n) => n.type === 'textarea' && n.props['aria-label'] === '输入指令').props.value, '目前调研了哪些内容');
 });
 
 test('focused examples distinguish running, completed and overview and fill input on click', async () => {
@@ -203,7 +203,7 @@ test('focused examples distinguish running, completed and overview and fill inpu
   for (const [page, state] of [['run', 'running'], ['run', 'finished'], ['home']]) {
     const h = harness({ current: { demo: true } });
     const view = await h.mount(h.load('components/CommandBar.tsx').CommandBar, { page, run: { state } });
-    const input = () => nodes(view.tree).find((node) => node.type === 'input' && node.props['aria-label'] === '输入指令');
+    const input = () => nodes(view.tree).find((node) => node.type === 'textarea' && node.props['aria-label'] === '输入指令');
     assert.equal(input().props.disabled, false);
     input().props.onFocus(); await view.update();
     const examples = nodes(view.tree).find((node) => node.props.className === 'command-examples actions');
@@ -222,7 +222,7 @@ test('focusing and choosing examples in a read-only demo cannot submit a command
   let issued = 0;
   const h = harness({ current: { demo: true }, api: { commands: { issue: async () => { issued++; return {}; } } } });
   const view = await h.mount(h.load('components/CommandBar.tsx').CommandBar, { page: 'home' });
-  nodes(view.tree).find((n) => n.type === 'input' && n.props.type !== 'range').props.onFocus(); await view.update();
+  nodes(view.tree).find((n) => n.type === 'textarea').props.onFocus(); await view.update();
   const examples = nodes(view.tree).find((n) => n.props.className === 'command-examples actions');
   nodes(examples).find((n) => n.type === 'button').props.onClick(); await view.update();
   nodes(view.tree).find((n) => n.type === 'form').props.onSubmit({ preventDefault() {} });

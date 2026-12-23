@@ -85,7 +85,7 @@ test('dataset row action names data in the command input and submission context'
   const h = harness({ workbench: { job: async () => ({ id: 'question', state: 'completed' }) }, api: { commands: { issue: async (text, context) => { calls.push({ text, context }); return { job_id: 'question', action: 'answer', args: { text: 'Structure read' } }; } }, jobs: async () => ({ tasks: [] }) } });
   const view = await h.mount(h.load('components/CommandBar.tsx').CommandBar, { page: 'files' });
   h.fireWindow('mars:ask-datasets', { detail: { names: ['sample-1', 'sample-3'] } }); await view.update();
-  assert.match(nodes(view.tree).find((n) => n.type === 'input' && n.props['aria-label'] === '输入指令').props.value, /sample-1, sample-3/);
+  assert.match(nodes(view.tree).find((n) => n.type === 'textarea' && n.props['aria-label'] === '输入指令').props.value, /sample-1, sample-3/);
   nodes(view.tree).find((n) => n.type === 'form' && n.props.className === 'command-input').props.onSubmit({ preventDefault() {} });
   await new Promise(setImmediate); await view.update();
   assert.deepEqual([...calls[0].context.datasets], ['sample-1', 'sample-3']);

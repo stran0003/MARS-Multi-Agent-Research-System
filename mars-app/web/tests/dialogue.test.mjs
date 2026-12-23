@@ -3,7 +3,7 @@ import test from 'node:test';
 import { harness, nodes, visibleText } from './renderHarness.mjs';
 
 const button = (view, label) => nodes(view.tree).find((n) => n.type === 'button' && [n.props.children].flat().includes(label));
-const input = (view) => nodes(view.tree).find((n) => n.type === 'input' && n.props['aria-label'] === '输入指令');
+const input = (view) => nodes(view.tree).find((n) => n.type === 'textarea' && n.props['aria-label'] === '输入指令');
 const submit = (view) => nodes(view.tree).find((n) => n.type === 'form').props.onSubmit({ preventDefault() {} });
 
 test('a research idea opens a discussion in the dialogue and its editable minutes request a start suggestion without confirmation', async () => {
@@ -27,7 +27,7 @@ test('a research idea opens a discussion in the dialogue and its editable minute
   await say('Reduce cost');
   assert.deepEqual(calls, [['issue', 'Reduce cost', 'list', undefined], ['read', 'discussion-1']]);
   assert.ok(visibleText(view.html()).includes('Which limit applies?'));
-  assert.equal(input(view).props.placeholder, '和主控讨论这次研究');
+  assert.match(input(view).props.placeholder, /不要再追问.*起草纪要/);
   await say('Within 1 dB, go ahead');
   assert.deepEqual(calls.slice(2), [['turn', 'Within 1 dB, go ahead', 'discussion-1'], ['draft', 'discussion-1']], 'saying it is clear drafts the minutes');
   calls.length = 1;
@@ -42,7 +42,7 @@ test('a research idea opens a discussion in the dialogue and its editable minute
   assert.equal(nodes(view.tree).find((n) => n.type?.name === 'ContractCard'), undefined, 'the draft is a summary until the user asks to edit');
   button(view, '修改约定').props.onClick(); await view.update();
   assert.equal(nodes(view.tree).find((n) => n.type?.name === 'ContractCard').props.contract.discussion_id, 'discussion-1');
-  assert.equal(input(view).props.placeholder, '和主控讨论这次研究');
+  assert.match(input(view).props.placeholder, /不要再追问.*起草纪要/);
   assert.ok(button(view, '启动研究'));
 });
 

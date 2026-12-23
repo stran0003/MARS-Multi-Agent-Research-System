@@ -49,7 +49,7 @@ test('study review and submission share numeric limits and both switches', async
   change(inputs[0], 'Example');
   change(find({rows: 3}), 'Improve');
   change(find({rows: 6}), '  First  \n  \nSecond\n');
-  const numbers = inputs.filter(i => i.props.type === 'number');
+  const numbers = find({className: 'wb-study-grid'}).findAllByType('input').filter(i => i.props.type === 'number');
   expect(numbers.map(i => Number(i.props.value))).toEqual([2,3,5,3,15,9,10,20,1,20]);
   numbers.forEach((i, index) => {
     expect(i.props.min).toBe(1);
@@ -124,6 +124,60 @@ test('English constraints have a four-line fallback when project metadata is una
   expect(field.props.placeholder).toContain('Edit only the source files');
   act(() => button('Tab to fill template').props.onClick());
   expect(field.props.value).toBe(field.props.placeholder);
+});
+
+test('NewStudy populates primary max_worse plus compute and param gates with Tab completion', async () => {
+  const request = vi.fn(async () => ({data: {run_id: 'created'}}));
+  const declaration = async () => ({
+    metrics: {
+      primary: 'loss_db',
+      fields: {
+        loss_db: {better: 'lower', label: '主指标残差(dB)'},
+        fwd_macs: {better: 'lower', label: '前向实乘'},
+        model_params: {better: 'lower', label: '参数量'},
+        sram_kib: {better: 'lower', label: 'SRAM'},
+      },
+    },
+  });
+  const apiRequest = async () => ([
+    {status: 'completed', candidate: null, metrics: {loss_db: 2.3, fwd_macs: 56320, model_params: 35648}},
+  ]);
+  const { ToolPanel } = harness({
+    realReact: true,
+    api: {projects: async () => ({projects: []}), declaration, request: apiRequest},
+    workbenchApi: {projectPath: () => '/p', request},
+  }).load('workbench/ToolPanel.tsx');
+  await mount(<ToolPanel tool="start" pid="p" t={t} open={vi.fn()} />);
+
+  const gateRows = () => view.root.findAllByProps({className: 'wb-gate-row'});
+  expect(gateRows()).toHaveLength(3);
+  const thresholdInputs = () => gateRows().map(row => row.findByType('input'));
+  expect(thresholdInputs().map(i => i.props.placeholder)).toEqual(['0.3', '39000', '25000']);
+  expect(thresholdInputs().map(i => i.props.value)).toEqual(['', '', '']);
+
+  const preventDefault = vi.fn();
+  act(() => thresholdInputs()[0].props.onKeyDown({key: 'Tab', shiftKey: false, altKey: false, ctrlKey: false, metaKey: false, preventDefault}));
+  expect(preventDefault).toHaveBeenCalledOnce();
+  expect(thresholdInputs()[0].props.value).toBe('0.3');
+
+  act(() => button('Tab 补全默认数值').props.onClick());
+  expect(thresholdInputs().map(i => i.props.value)).toEqual(['0.3', '39000', '25000']);
+  expect(button('Tab 补全默认数值')).toBeUndefined();
+
+  change(thresholdInputs()[0], '0.5');
+  change(view.root.findAllByType('input')[0], 'Gate study');
+  change(find({rows: 3}), 'Reduce compute');
+  const submit = () => act(async () => { view.root.findByType('form').props.onSubmit({preventDefault() {}}); });
+  await submit();
+  expect(content()).toContain('最大退化 ≤ 0.5');
+  expect(content()).toContain('上限 ≤ 39000');
+  expect(content()).toContain('上限 ≤ 25000');
+  await submit();
+  expect(JSON.parse(request.mock.calls[0][1].contract_yaml).targets.gates).toEqual([
+    {metric: 'loss_db', max_worse: 0.5},
+    {metric: 'fwd_macs', max: 39000},
+    {metric: 'model_params', max: 25000},
+  ]);
 });
 
 const record = {id: 'job-1', command: {text: 'Question'}, state: 'running', params: {}, completed_steps: []};

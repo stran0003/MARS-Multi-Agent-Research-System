@@ -1,4 +1,5 @@
 import { ConstraintField } from '../components/ConstraintField';
+import { StudyGates, buildContractGates, formatGateSummary, type StudyGateRow } from '../components/StudyGates';
 import { useEffect, useRef, useState } from 'react';
 import { projectPath, remove, request, runPath } from './api';
 import { isRunning } from './studyStatus';
@@ -57,7 +58,13 @@ function NewStudy({pid, run, open, t}: Props) {
   const [objective, setObjective] = useState('');
   const [constraintText, setConstraintText] = useState('');
   const constraints = constraintText.split('\n').map(line => line.trim()).filter(Boolean);
-  const [metric, setMetric] = useState(run?.metric ?? '');
+  const [gates, setGates] = useState<StudyGateRow[]>(() => [{
+    metric: run?.metric ?? '',
+    bound: 'max_worse',
+    value: '',
+    placeholder: '0.3',
+  }]);
+  const [metricLabels, setMetricLabels] = useState<Record<string, string>>({});
   const [budget, setBudget] = useState<Record<string, string>>(() =>
     Object.fromEntries(studyLimits.map(([key,,, value]) => [key, String(value)])));
   const [external, setExternal] = useState(true);
@@ -90,8 +97,9 @@ function NewStudy({pid, run, open, t}: Props) {
     );
     const screenSteps = Math.max(1, Math.round(Number(budget.screen_steps) || 10));
     const verifySteps = Math.max(1, Math.round(Number(budget.verify_steps) || 20));
+    const activeGates = buildContractGates(gates);
     setContract(JSON.stringify({title: title.trim(), objective: objective.trim(), constraints,
-      targets: {gates: metric.trim() ? [{metric: metric.trim(), max_worse: 0}] : []},
+      targets: {gates: activeGates},
       budget: {
         ...flatBudget,
         screen: {steps: screenSteps, seeds, margin_floor: 0},
@@ -108,7 +116,9 @@ function NewStudy({pid, run, open, t}: Props) {
       <p>{t('审批方式','Approval mode')} · {mode === 'key' ? t('关键节点','Key decisions') : mode === 'step' ? t('逐步确认','Every step') : t('自动执行','Automatic')}</p>
       <p>{title}</p><p>{objective}</p>
       {constraints.length > 0 && <p>{t('硬约束','Hard constraints')} · {constraints.length}</p>}
-      <p>{metric.trim() || t('项目主指标','Project metric')}</p>
+      {buildContractGates(gates).length > 0
+        ? buildContractGates(gates).map((g, i) => <p key={i}>{formatGateSummary(g, t, metricLabels)}</p>)
+        : <p>{t('项目主指标', 'Project metric')}</p>}
       <div className="wb-study-grid">
         {studyLimits.map(([key, zh, en]) => <span key={key}>{t(zh, en)} · <strong>{budget[key]}</strong></span>)}
         {switches.map(({label, enabled}) => <span key={label}>{label} · {enabled ? t('是','Yes') : t('否','No')}</span>)}
@@ -122,7 +132,7 @@ function NewStudy({pid, run, open, t}: Props) {
       <label>{t('研究名称','Study name')}<input value={title} required onChange={e => setTitle(e.target.value)} /></label>
       <label>{t('研究目标','Research objective')}<textarea rows={3} value={objective} required onChange={e => setObjective(e.target.value)} /></label>
       <ConstraintField projectId={pid} t={t} value={constraintText} onChange={setConstraintText} />
-      <label>{t('基线指标 · 不允许退化','Baseline metric · no regression')}<input placeholder={t('默认采用项目主指标','Defaults to project metric')} value={metric} onChange={e => setMetric(e.target.value)} /></label>
+      <StudyGates projectId={pid} fallbackMetric={run?.metric ?? ''} rows={gates} onChange={setGates} onLabels={setMetricLabels} t={t} />
       <section>
         <h3>{t('调研与演进参数','Research and evolution')}</h3>
         <div className="wb-study-grid">

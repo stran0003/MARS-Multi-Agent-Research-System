@@ -238,7 +238,7 @@ const put = <T,>(path: string, body: unknown) =>
 
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
-  if (!path.startsWith('/api/projects') && !path.startsWith('/api/filesystem')) headers.set('X-Mars-Project', activeProject);
+  if (!path.startsWith('/api/projects') && !path.startsWith('/api/filesystem') && !headers.has('X-Mars-Project')) headers.set('X-Mars-Project', activeProject);
   const response = await fetch(path, { ...init, headers });
   const text = await response.text();
   if (!response.ok) {
@@ -299,7 +299,7 @@ export const api = {
   health: () => request<{ core_root: string; core_found: boolean; api_version: number | null; version?: string; error: string | null }>('/api/health'),
   runs: () => request<RunSummary[]>('/api/runs'),
   run: (id: string) => request<unknown>(`/api/runs/${encodeURIComponent(id)}?include_efficiency=false`),
-  declaration: () => request<Declaration>('/api/declaration'),
+  declaration: (pid?: string) => request<Declaration>('/api/declaration', pid ? { headers: { 'X-Mars-Project': pid } } : undefined),
   models: () => request<ModelsView>('/api/models'),
   modelsSave: (body: { providers: Record<string, ModelProvider>; roles: Record<string, Record<string, unknown>>; fallbacks: Record<string, string>; retry_window_minutes: number }) =>
     put<ModelsView>('/api/models', body),

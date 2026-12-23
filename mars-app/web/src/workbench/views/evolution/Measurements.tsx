@@ -2,6 +2,7 @@ import type { Translate } from '../../types'
 import { compare, numberLabel, stageLabel, stages, verdict, type Scope, type scopeFor } from './model'
 
 interface Props {
+  metricLabels?: Record<string, string>
   selection: ReturnType<typeof scopeFor>
   onSelect: (scope: Scope) => void
   direction: string
@@ -16,7 +17,21 @@ function changeLabel(baseline: number, delta: number) {
   return `${change} (${sign}${Math.abs(percent).toFixed(1)}%)`
 }
 
-export function Measurements({ selection, onSelect, direction, t }: Props) {
+export function Measurements({ selection, onSelect, direction, t, metricLabels = {} }: Props) {
+  const common = new Map([
+    ['ok', t('预检通过', 'Check passed')],
+    ['lookahead', t('固定前瞻样点', 'Lookahead')],
+    ['elapsed_seconds', t('耗时 (秒)', 'Elapsed (s)')],
+  ])
+  const labelFor = (key: string) => Object.hasOwn(metricLabels, key) ? metricLabels[key] : common.get(key) ?? key
+  function checkFields(fields: Record<string, string | boolean | number>) {
+    const entries = Object.entries(fields)
+    return entries.length > 1 ? entries.filter(([key]) => key !== 'message') : entries
+  }
+  function checkValue(key: string, value: string | boolean | number) {
+    if (key === 'ok' && typeof value === 'boolean') return value ? t('通过', 'Pass') : t('未通过', 'Fail')
+    return typeof value === 'number' ? numberLabel(value) : String(value)
+  }
   const { row, stage, dataset, metric, datasets, metrics, checks = {}, errors = [] } = selection
   const result = compare(row, metric)
   const arrow = /^(lower|min|minimize)$/i.test(direction) ? '↓' : /^(higher|max|maximize)$/i.test(direction) ? '↑' : ''
@@ -30,8 +45,8 @@ export function Measurements({ selection, onSelect, direction, t }: Props) {
     {Object.entries(checks).map(([name, fields]) => <div className="evo-results evo-fields" key={name}>
       <table>
         <caption>{t('检查结果', 'Checks')} · {name}</caption>
-        <tbody>{Object.entries(fields).map(([key, value]) =>
-          <tr key={key}><th scope="row">{key}</th><td>{String(value)}</td></tr>
+        <tbody>{checkFields(fields).map(([key, value]) =>
+          <tr key={key}><th scope="row">{labelFor(key)}</th><td>{checkValue(key, value)}</td></tr>
         )}</tbody>
       </table>
     </div>)}
@@ -72,7 +87,7 @@ export function Measurements({ selection, onSelect, direction, t }: Props) {
             return <tr key={name} className={name === metric ? 'active' : ''}
               onClick={() => onSelect({ stage, dataset, metric: name })}>
               <th scope="row">
-                <button type="button" aria-pressed={name === metric}>{name}</button>
+                <button type="button" title={name} aria-pressed={name === metric}>{labelFor(name)}</button>
                 {!paired && <small className="muted"> {t('汇总值（未配对）', 'Summary (unpaired)')}</small>}
               </th>
               <td>{numberLabel(baseline)}</td><td>{numberLabel(candidate)}</td>

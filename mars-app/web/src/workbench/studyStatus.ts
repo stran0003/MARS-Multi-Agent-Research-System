@@ -9,7 +9,7 @@ export function completionReason(run: RunSummary, t: Translate) {
   const reason = run.stop_reason?.trim();
   const budget = reason?.startsWith('budget:');
   const unmet = run.result_level === 'not_reached';
-  if (!budget && !unmet) return '';
+  if (!budget && !unmet) return run.stop_detail ? t('研究已结束', 'Study completed') : '';
   const limit = reason === 'budget:families'
     ? t('已达到家族总数上限', 'The study reached its family limit')
     : t('已达到预算上限', 'The study reached its budget limit');

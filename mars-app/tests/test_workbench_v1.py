@@ -326,6 +326,39 @@ def test_evolution_route_origins(project):
     assert evolution_node(project, "beta")["origin"] is None
 
 
+def test_spa_refresh_loads_current_index(project):
+    client, _, _ = project
+    for path in ("/", "/workbench"):
+        response = client.get(path)
+        assert response.status_code == 200
+        assert response.headers["cache-control"] == "no-store"
+
+
+def test_completed_run_explains_stop_and_candidate_decision(project):
+    client, prefix, run = project
+    write(run.parent.parent / ".mars/project.yaml", {"metrics": {"fields": {"accuracy": {"label": "准确率"}}}})
+    write(run / "result.json", {"stop_reason": "gate:stop", "result_level": "not_reached"})
+    events = [
+        {"gate": "conclusion", "comment": "旧结论"},
+        {"gate": "conclusion", "comment": "重复失败" + "。" * 1600},
+        {"gate": "other", "comment": "x" * 65000},
+    ]
+    write(run / "events.jsonl", "\n".join(map(json.dumps, events)) + '\n{"gate":"conclusion"')
+    summary = body(client.get(prefix + "/runs/forest"))["data"]
+    assert summary["stop_detail"] == "重复失败" + "。" * 1496
+    decision = {"conclusion": {"text": "未达标"}, "reason": "退回", "mechanism_assessment": "弱" * 1300}
+    record = {"branch": "cand/alpha", "decision": decision}
+    write(run / "step2/A/i1/record.json", record)
+    graph = body(client.get(prefix + "/runs/forest/evolution"))["data"]
+    assert graph["metric_labels"] == {"accuracy": "准确率"}
+    node = next(n for n in graph["nodes"] if n["id"] == "alpha")
+    assert node["decision_summary"] == "未达标"
+    assert node["decision_detail"] == "弱" * 1200
+    del decision["conclusion"]
+    write(run / "step2/A/i1/record.json", record)
+    assert evolution_node(project, "alpha")["decision_summary"] == "退回"
+
+
 def test_evolution_failed_screen(project):
     _, _, run = project
     fields = {"params": 19378, "peak_kib": 87.2, "ok": True, "mode": "fast", "delay": 0}

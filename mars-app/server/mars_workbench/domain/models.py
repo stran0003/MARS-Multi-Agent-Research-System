@@ -31,6 +31,7 @@ class RunSummary:
     stop_reason: str | None = None
     result_level: str | None = None
     running: bool = False
+    stop_detail: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,6 +60,7 @@ class EvolutionGraph:
     ref: RunRef
     nodes: list[dict]
     edges: list[dict]
+    metric_labels: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)

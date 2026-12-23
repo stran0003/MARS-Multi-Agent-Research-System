@@ -215,6 +215,7 @@ def evolution(reader: Reader, ref: RunRef, proposals: list[dict]) -> EvolutionGr
             continue
         route = routes.get(family, {"id": family} if snapshot is None else {})
         precheck = obj(record.get("pretrain"))
+        decision = obj(record.get("decision"))
         node = {
             **CandidateRef(ref, family, number).as_dict(),
             "id": cid,
@@ -224,7 +225,9 @@ def evolution(reader: Reader, ref: RunRef, proposals: list[dict]) -> EvolutionGr
             "parents": [],
             "origin": _origin(route, proposals, record, number),
             "task": text(obj(record.get("task")).get("summary")),
-            "status": text(record.get("status")) or text(obj(record.get("decision")).get("verdict")),
+            "status": text(record.get("status")) or text(decision.get("verdict")),
+            "decision_summary": text(obj(decision.get("conclusion")).get("text")) or text(decision.get("reason")),
+            "decision_detail": text(decision.get("mechanism_assessment"))[:1200],
             "precheck": precheck.get("passed"),
             "repairs": precheck.get("repairs"),
             "attempts": _attempts(reader, folder, record),
@@ -263,4 +266,11 @@ def evolution(reader: Reader, ref: RunRef, proposals: list[dict]) -> EvolutionGr
         if source not in nodes:
             kind = "baseline" if source.startswith("baseline:") or source in {"baseline", "mars/base"} else "external"
             nodes[source] = {"id": source, "kind": kind, "parents": []}
-    return EvolutionGraph(ref, list(nodes.values()), edges)
+    project = Reader(reader.root.parent.parent)
+    metrics = obj(project.config(".mars/project.yaml").get("metrics"))
+    reader.warnings.extend(project.warnings)
+    labels = {
+        key: label for key, spec in obj(metrics.get("fields")).items()
+        if isinstance(key, str) and (label := text(obj(spec).get("label")))
+    }
+    return EvolutionGraph(ref, list(nodes.values()), edges, labels)

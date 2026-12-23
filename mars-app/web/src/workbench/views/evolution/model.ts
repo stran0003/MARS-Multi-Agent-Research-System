@@ -20,7 +20,11 @@ type Attempt = {
 }
 export interface EvoNode {
   id: string
-  kind: 'candidate' | 'baseline' | 'external'
+  kind: 'candidate' | 'baseline' | 'external' | 'proposal'
+  title?: string
+  parents?: string[]
+  decision_summary?: string
+  decision_detail?: string
   route_id?: string
   iteration?: number
   status?: string
@@ -36,7 +40,7 @@ export interface EvoNode {
   origin?: { round_id: string; proposal_id: string; title: string } | null
   diff?: { path: string; patch: string }[]
 }
-export type Graph = { nodes: EvoNode[]; edges: { source: string; target: string }[] }
+export type Graph = { metric_labels?: Record<string, string>; nodes: EvoNode[]; edges: { source: string; target: string }[] }
 export type Scope = { stage: Stage; dataset: string; metric: string }
 
 export function initialNode(nodes: EvoNode[], target?: string) {

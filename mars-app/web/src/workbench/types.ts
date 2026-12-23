@@ -39,6 +39,7 @@ export interface RunSummary {
   state: string;
   pause_reason?: string | null;
   error_detail?: string | null;
+  stop_detail?: string | null;
   stop_reason?: string | null;
   result_level?: string | null;
   running?: boolean;

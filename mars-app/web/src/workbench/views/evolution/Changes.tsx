@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Translate, ViewProps } from '../../types'
 import { Drawer, Icon, Raw } from '../../ui'
 import type { EvoNode } from './model'
@@ -14,6 +14,28 @@ function Diff({ files }: { files: NonNullable<EvoNode['diff']> }) {
   </div>)}</>
 }
 
+function CodeDialog({ files, title, close, t }: {
+  files: NonNullable<EvoNode['diff']>; title: string; close: () => void; t: Translate
+}) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    el.showModal?.()
+    return () => el.close?.()
+  }, [])
+  return <dialog ref={ref} className="evo-code-dialog" aria-label={title}
+    onCancel={e => { e.preventDefault(); close() }}
+    onClick={e => { if (e.target === ref.current) close() }}>
+    <header>
+      <h2>{title}</h2>
+      <button type="button" className="icon-btn" aria-label={t('退出全屏', 'Exit full screen')}
+        title={t('退出全屏', 'Exit full screen')} onClick={close}><Icon name="close" /></button>
+    </header>
+    <div className="evo-code-body"><Diff files={files} /></div>
+  </dialog>
+}
+
 interface Props {
   node: EvoNode
   t: Translate
@@ -22,6 +44,7 @@ interface Props {
 
 export function Changes({ node, navigate, t }: Props) {
   const [expanded, setExpanded] = useState(false)
+  const [codeFull, setCodeFull] = useState(false)
   const { origin, attempts = [], diff = [], precheck, route_id, iteration } = node
   const repairs = node.repairs ?? attempts.length
   const issue = attempts.at(-1)?.mismatches?.[0]
@@ -33,9 +56,25 @@ export function Changes({ node, navigate, t }: Props) {
         {t('提案', 'Proposal')} {origin.proposal_id} <Icon name="arrow" size={14} />
       </button>}
     </div>
+    {(node.decision_summary || node.decision_detail) && <div className="evo-verdict">
+      <strong>{t('评审结论', 'Evaluation verdict')}</strong>
+      {node.decision_summary && <p>{node.decision_summary}</p>}
+      {node.decision_detail && node.decision_detail !== node.decision_summary && <p>{node.decision_detail}</p>}
+    </div>}
     {(node.task || origin?.title) && <p className="evo-summary">{node.task || origin?.title}</p>}
-    {diff.length > 0 ? <div className="evo-preview"><Diff files={diff} /></div>
+    {diff.length > 0 ? <>
+      <div className="evo-code-bar">
+        <span className="muted">{t(`已改动 ${diff.length} 个文件`, `${diff.length} file${diff.length === 1 ? '' : 's'} changed`)}</span>
+        <button type="button" className="evo-link" onClick={() => setCodeFull(true)}>
+          <Icon name="expand" size={14} />{t('全屏看代码', 'Full screen code')}
+        </button>
+      </div>
+      <div className="evo-preview"><Diff files={diff} /></div>
+    </>
       : <p className="muted">{t('未记录可核对的代码差异', 'No verified code changes available')}</p>}
+    {codeFull && <CodeDialog files={diff}
+      title={`${route_id || ''} · ${t(`第 ${iteration ?? ''} 代代码变更`, `Gen ${iteration ?? ''} code changes`)}`}
+      close={() => setCodeFull(false)} t={t} />}
     <div className="evo-check">
       <span>{t('预检退回', 'Precheck returns')} <b>{node.repairs == null && !attempts.length ? '—' :
         t(`${repairs} 次`, String(repairs))}</b></span>

@@ -16,6 +16,10 @@ export function RunNotice({run, view, t, navigate, openModels, readOnly, openCon
   const end = completionReason(run, t);
   if (end) return <section className="wb-pause wb-ended" role="status">
     <div><strong>{end}</strong>
+      {run.stop_detail && <details open>
+        <summary>{t('最终停止原因', 'Final stop reason')}</summary>
+        <p>{run.stop_detail}</p>
+      </details>}
       <p>{t('已结束的研究无法原地继续。可新建研究并调整预算。', 'Completed studies cannot resume. Start a new study to adjust the budget.')}</p>
     </div>
     {!readOnly && <button className="primary" onClick={startStudy}>+ {t('新建研究', 'New research')}</button>}

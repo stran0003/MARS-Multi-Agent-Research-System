@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -24,6 +25,36 @@ def _diagnostic(value) -> str | None:
     if isinstance(value, dict):
         value = text(value.get("message")) or text(value.get("error")) or text(value.get("detail"))
     return _CREDENTIAL.sub(r"\1[redacted]", text(value)[:4096]) or None
+
+
+def _stop_detail(reader: Reader) -> str | None:
+    path = reader.root / "events.jsonl"
+    if not reader.permitted(path):
+        return None
+    # Read backwards in blocks so recent conclusions need only one disk read.
+    try:
+        with path.open("rb") as stream:
+            offset = stream.seek(0, 2)
+            partial = b""
+            while offset:
+                size = min(offset, 65536)
+                offset -= size
+                stream.seek(offset)
+                lines = (stream.read(size) + partial).split(b"\n")
+                partial = lines[0] if offset else b""
+                for line in reversed(lines[1:] if offset else lines):
+                    if b"conclusion" not in line:
+                        continue
+                    try:
+                        event = obj(json.loads(line))
+                    except (ValueError, RecursionError):
+                        continue
+                    if event.get("gate") == "conclusion":
+                        comment = _diagnostic(event.get("comment"))
+                        return comment[:1500] if comment else None
+    except OSError:
+        reader.warnings.append("Unreadable events.jsonl")
+    return None
 
 
 def _run_state(reader: Reader, status: dict) -> tuple[str, str | None, str | None]:
@@ -166,6 +197,7 @@ class LegacyArtifacts:
             pause_reason,
             error_detail,
             stop_reason=stop_reason,
+            stop_detail=_stop_detail(self.reader) if stop_reason or result_level == "not_reached" else None,
             result_level=result_level,
             running=self.running(status) if approval else bool(status.get("running")) or state == "running",
         )

@@ -194,7 +194,9 @@ test('completed studies explain budget and outcome without offering resume', () 
   const { RunNotice } = harness({realReact: true}).load('workbench/RunNotice.tsx');
   let started = 0;
   const notice = (run, readOnly = false) => el(RunNotice, {run, readOnly, t, startStudy: () => started++});
-  const app = create(notice({state: 'completed', result_level: 'not_reached', stop_reason: 'budget:families'}));
+  const app = create(notice({state: 'completed', result_level: 'not_reached', stop_reason: 'budget:families',
+    stop_detail: '多轮筛选未通过'}));
+  assert.match(text(app.root.findByProps({role: 'status'})), /最终停止原因.*多轮筛选未通过/);
   assert.match(text(app.root.findByProps({role: 'status'})), /家族总数上限.*尚未达标.*budget:families.*无法原地继续/);
   assert.equal(button(app, '继续研究'), undefined);
   button(app, '+ 新建研究').props.onClick();

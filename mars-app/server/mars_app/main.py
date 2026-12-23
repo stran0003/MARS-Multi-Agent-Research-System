@@ -833,5 +833,5 @@ if DIST.exists():
     @app.get("/{path:path}", include_in_schema=False)
     def spa(path: str) -> FileResponse:
         return FileResponse(
-            DIST / "index.html", headers={"Cache-Control": "no-cache"}
+            DIST / "index.html", headers={"Cache-Control": "no-store"}
         )  # an upgrade loads its new hashed assets

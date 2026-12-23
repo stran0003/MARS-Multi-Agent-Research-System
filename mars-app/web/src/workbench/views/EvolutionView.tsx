@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { runPath, useQuery } from '../api'
 import { completionReason, isRunning } from '../studyStatus'
 import type { ViewProps } from '../types'
 import { Notice } from '../ui'
 import { Changes } from './evolution/Changes'
+import { layout } from './evolution/layout'
 import { Lineage } from './evolution/Lineage'
 import { Measurements } from './evolution/Measurements'
 import { initialNode, scopeFor, type Graph, type Scope } from './evolution/model'
@@ -12,8 +13,10 @@ import './evolution.css'
 function Explorer({ graph, run, t, navigate, target }: Pick<ViewProps, 'run' | 't' | 'navigate' | 'target'> & { graph: Graph }) {
   const [id, setId] = useState<string>()
   const [preference, setPreference] = useState<Partial<Scope>>({})
-  const selected = graph.nodes.find(n => n.id === id) ?? initialNode(graph.nodes, target)
-  const children = selected.kind === 'candidate' ? [] : graph.edges.filter(e => e.source === selected.id).map(e => e.target)
+  const tree = useMemo(() => layout(graph), [graph])
+  const selected = tree.points.get(id ?? target ?? '')?.node ?? initialNode(graph.nodes, target)
+  const proposal = selected.kind === 'proposal'
+  const children = proposal ? tree.groups.get(selected.route_id!)!.map(n => n.id) : tree.children.get(selected.id) ?? []
   const focus = selected.kind === 'candidate' ? selected : initialNode(graph.nodes.filter(n => children.includes(n.id))) ?? selected
   const selection = scopeFor(focus, run?.metric ?? '', preference)
   const direction = selection.metric === run?.metric ? run.direction : ''
@@ -25,16 +28,23 @@ function Explorer({ graph, run, t, navigate, target }: Pick<ViewProps, 'run' | '
     setId(next)
   }
   return <div className="panel evo">
-    <Lineage graph={graph} selected={selected} scope={selection} direction={direction}
+    <Lineage graph={graph} tree={tree} selected={selected} scope={selection} direction={direction}
       onSelect={node => choose(node.id)} t={t} />
     {selected.kind === 'candidate' ? <div className="evo-columns">
       <Changes key={selected.id} node={selected} navigate={navigate} t={t} />
-      <Measurements selection={selection} direction={direction} onSelect={setPreference} t={t} />
+      <Measurements metricLabels={graph.metric_labels} selection={selection} direction={direction} onSelect={setPreference} t={t} />
     </div> : <div className="evo-reference">
-      <h2>{selected.kind === 'baseline' ? t('基线版本', 'Baseline') : t('外部父代', 'External parent')}</h2>
-      <p className="muted">{t('选择子代查看代码变更和配对实测。', 'Select a child to see changes and paired results.')}</p>
+      {proposal ? <>
+        <h2>{t('提案', 'Proposal')} {selected.origin?.proposal_id || selected.route_id} · {selected.title}</h2>
+        <p>{selected.route_id} · {children.length} {t('次迭代', 'iterations')}</p>
+        <button className="btn" onClick={() => navigate('proposals', selected.origin
+          ? `${selected.origin.round_id}:${selected.origin.proposal_id}` : undefined)}>{t('查看提案', 'View proposals')}</button>
+      </> : <>
+        <h2>{selected.kind === 'baseline' ? t('基线版本', 'Baseline') : t('外部父代', 'External parent')}</h2>
+        <p className="muted">{t('选择子代查看代码变更和配对实测。', 'Select a child to see changes and paired results.')}</p>
+      </>}
       {children.map(childId => {
-        const child = graph.nodes.find(n => n.id === childId)
+        const child = tree.points.get(childId)?.node
         return child && <button className="btn" key={childId} onClick={() => choose(child.id)}>
           {child.route_id} · {t(`第 ${child.iteration} 代`, `Gen ${child.iteration}`)} →
         </button>

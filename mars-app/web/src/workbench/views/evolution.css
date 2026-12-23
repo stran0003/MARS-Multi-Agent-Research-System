@@ -18,6 +18,27 @@
 .evo-tools button:hover:enabled { color: var(--blue); }
 .evo-tools button:not(:nth-child(2)) { font-size: 17px; }
 .evo-tools button:nth-child(2) { border-inline: 1px solid var(--border); min-width: 52px; }
+.evo-tools .evo-full-btn { border-left: 1px solid var(--border); display: inline-flex; align-items: center; justify-content: center; font-size: 13px; }
+.evo-full-dialog {
+  width: min(96vw, 1800px); height: 92vh; max-width: none; max-height: none; margin: auto; padding: 0;
+  border: 1px solid var(--border); border-radius: 12px; color: var(--text);
+  display: flex; flex-direction: column; overflow: hidden;
+}
+.evo-full-dialog::backdrop, .evo-code-dialog::backdrop { background: #0f172a88; backdrop-filter: blur(2px); }
+.evo-full-dialog .evo-viewport { flex: 1; min-height: 0; max-height: none; }
+.evo-code-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-size: 12px; }
+.evo-code-dialog {
+  width: min(94vw, 1440px); height: 88vh; max-width: none; max-height: none; margin: auto; padding: 0;
+  border: 1px solid var(--border); border-radius: 12px; background: var(--card); color: var(--text);
+  display: flex; flex-direction: column; overflow: hidden;
+}
+.evo-code-dialog > header {
+  display: flex; align-items: center; justify-content: space-between; padding: 14px 18px;
+  border-bottom: 1px solid var(--border); flex: none;
+}
+.evo-code-dialog > header h2 { margin: 0; font-size: 16px; }
+.evo-code-body { flex: 1; min-height: 0; overflow: auto; padding: 18px; }
+.evo-code-body .evo-file code span { font-size: 13.5px; line-height: 1.55; }
 .evo-viewport {
   display: flex; min-height: 158px; max-height: max(180px, 39vh); overflow: auto;
   padding: 12px; overscroll-behavior: contain; scrollbar-width: thin;
@@ -25,10 +46,14 @@
 .evo-stage { position: relative; flex: none; margin: auto; }
 .evo-zoom { position: absolute; transform-origin: left top; }
 .evo-node {
-  position: absolute; display: grid; align-content: space-between; padding: 12px 14px;
+  position: absolute; display: grid; align-content: space-between; padding: 8px 12px;
   border: 1px solid var(--border); border-radius: 10px; background: var(--card);
   box-shadow: 0 2px 5px #182d4609; opacity: .66;
 }
+.evo-node.evo-proposal { background: var(--soft); align-content: center; gap: 7px; }
+.evo-proposal > span:last-child { font-size: 12px; color: var(--muted); }
+.evo-verdict { padding: 12px; background: var(--soft); border-radius: 8px; overflow-wrap: anywhere; }
+.evo-verdict p { margin: 6px 0 0; white-space: pre-wrap; }
 .evo-node.linked, .evo-node:hover { opacity: 1; border-color: color-mix(in srgb, var(--blue) 33%, var(--border)); }
 .evo-node[aria-pressed=true] { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-bg); }
 .evo-node > span { display: flex; justify-content: space-between; align-items: center; gap: 5px; min-width: 0; }

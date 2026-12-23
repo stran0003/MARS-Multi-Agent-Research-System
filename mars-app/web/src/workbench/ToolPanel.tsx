@@ -41,7 +41,16 @@ const studyLimits = [
   ['max_step1_rounds', '最多调研-进化循环轮数', 'Survey cycles', 3],
   ['max_rounds', '总演进轮次上限', 'Total evolution rounds', 15],
   ['max_families', '总路线家族上限', 'Total route families', 9],
+  ['screen_steps', '筛选训练轮数 (epoch)', 'Screen epochs', 10],
+  ['verify_steps', '复验训练轮数 (epoch)', 'Verify epochs', 20],
+  ['seed_count', '筛选随机种子数', 'Screen seed count', 1],
+  ['codingagent_minutes', '每轮编码限时（分钟）', 'Coding minutes / gen', 20],
 ] as const;
+
+const flatBudgetKeys = new Set([
+  'proposers', 'routes', 'max_iterations_per_route', 'max_step1_rounds',
+  'max_rounds', 'max_families', 'codingagent_minutes',
+]);
 
 function NewStudy({pid, run, open, t}: Props) {
   const [title, setTitle] = useState('');
@@ -74,10 +83,23 @@ function NewStudy({pid, run, open, t}: Props) {
   return <form className="wb-stack" onSubmit={e => {
     e.preventDefault();
     if (confirm) { void submit(); return; }
+    const seedCount = Math.max(1, Math.min(5, Math.round(Number(budget.seed_count) || 1)));
+    const seeds = Array.from({length: seedCount}, (_, i) => i === 0 ? 20260903 : 20260903 + i);
+    const flatBudget = Object.fromEntries(
+      studyLimits.filter(([key]) => flatBudgetKeys.has(key)).map(([key]) => [key, Number(budget[key])]),
+    );
+    const screenSteps = Math.max(1, Math.round(Number(budget.screen_steps) || 10));
+    const verifySteps = Math.max(1, Math.round(Number(budget.verify_steps) || 20));
     setContract(JSON.stringify({title: title.trim(), objective: objective.trim(), constraints,
       targets: {gates: metric.trim() ? [{metric: metric.trim(), max_worse: 0}] : []},
-      budget: Object.fromEntries(studyLimits.map(([key]) => [key, Number(budget[key])])),
-      external_research: external, strategy: {continuous_evolution: continuous}, approval_mode: mode}, null, 2));
+      budget: {
+        ...flatBudget,
+        screen: {steps: screenSteps, seeds, margin_floor: 0},
+        verify: {steps: verifySteps, seed: seeds[0], seeds: [seeds[0]]},
+      },
+      external_research: external,
+      strategy: {continuous_evolution: continuous, defer_holdout: true},
+      approval_mode: mode}, null, 2));
     setConfirm(true);
   }}>
     {confirm ? <>

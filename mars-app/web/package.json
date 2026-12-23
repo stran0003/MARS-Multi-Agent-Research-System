@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "test": "node --test tests/*.test.mjs && vitest run tests/drawer-command.test.jsx",
+    "test": "node --test tests/*.test.mjs && vitest run tests/drawer-command.test.jsx tests/evolution-visuals.test.jsx",
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview"

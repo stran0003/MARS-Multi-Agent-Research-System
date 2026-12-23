@@ -8,9 +8,10 @@ import { layout } from './evolution/layout'
 import { Lineage } from './evolution/Lineage'
 import { Measurements } from './evolution/Measurements'
 import { initialNode, scopeFor, type Graph, type Scope } from './evolution/model'
+import { VisualPanel } from './evolution/VisualPanel'
 import './evolution.css'
 
-function Explorer({ graph, run, t, navigate, target }: Pick<ViewProps, 'run' | 't' | 'navigate' | 'target'> & { graph: Graph }) {
+function Explorer({ graph, pid, rid, revision, run, t, navigate, target }: Pick<ViewProps, 'pid' | 'rid' | 'run' | 't' | 'navigate' | 'target'> & { graph: Graph; revision: string }) {
   const [id, setId] = useState<string>()
   const [preference, setPreference] = useState<Partial<Scope>>({})
   const tree = useMemo(() => layout(graph), [graph])
@@ -30,6 +31,8 @@ function Explorer({ graph, run, t, navigate, target }: Pick<ViewProps, 'run' | '
   return <div className="panel evo">
     <Lineage graph={graph} tree={tree} selected={selected} scope={selection} direction={direction}
       onSelect={node => choose(node.id)} t={t} />
+    {(selected.kind === 'candidate' || proposal) &&
+      <VisualPanel key={revision} pid={pid} rid={rid} selected={selected} graph={graph} revision={revision} t={t} />}
     {selected.kind === 'candidate' ? <div className="evo-columns">
       <Changes key={selected.id} node={selected} navigate={navigate} t={t} />
       <Measurements metricLabels={graph.metric_labels} selection={selection} direction={direction} onSelect={setPreference} t={t} />
@@ -89,7 +92,7 @@ export default function EvolutionView(props: ViewProps) {
     </div>
     {query.error || query.loading ? <Notice t={t} error={query.error} retry={query.refresh} />
       : query.data?.nodes.length ? <Explorer key={JSON.stringify([pid, rid, target])}
-        graph={query.data} run={run} t={t} navigate={navigate} target={target} />
+        graph={query.data} pid={pid} rid={rid} revision={query.revision} run={run} t={t} navigate={navigate} target={target} />
       : <EmptyEvolution {...props} />}
   </>
 }

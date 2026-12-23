@@ -1,0 +1,78 @@
+.viz-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 62fr) minmax(0, 38fr);
+  gap: 14px;
+  padding: 16px;
+  border-bottom: 1px solid var(--border);
+  background: #f7f9fc;
+}
+@container (max-width: 1020px) { .viz-grid { grid-template-columns: minmax(0, 1fr); } }
+.viz-card {
+  display: flex;
+  flex-direction: column;
+  color: #162642;
+  background: #fff;
+  border: 1px solid #dce3ed;
+  border-radius: 12px;
+  box-shadow: 0 2px 6px #19345106;
+  min-width: 0;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+.viz-card header, .viz-legend, .viz-detail, .viz-switch {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.viz-card header { min-height: 56px; padding: 12px 14px; border-bottom: 1px solid #e6ebf2; }
+.viz-card header h2 { font-size: 15px; margin: 0 auto 0 0; color: #15233b; }
+.viz-card button, .viz-badge {
+  padding: 6px 9px;
+  background: white;
+  border: 1px solid #dbe2ed;
+  color: #35455b;
+  font-family: inherit;
+  font-size: 12px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.viz-card button:disabled { cursor: default; opacity: .52; }
+.viz-card button:hover:enabled, .viz-card button[aria-pressed=true], .viz-badge {
+  background: #eef5ff;
+  border-color: #c8defe;
+  color: #1d53c8;
+}
+.viz-badge { cursor: default; font-weight: 600; }
+.viz-switch { gap: 2px; padding: 2px; border-radius: 8px; background: #f3f6fa; }
+.viz-switch button { border-color: transparent; background: transparent; }
+.viz-circuit { overflow: auto; margin-block: auto; padding: 8px; }
+.viz-circuit svg { display: block; width: 100%; height: auto; min-width: 710px; }
+.viz-detail { gap: 6px 14px; padding: 12px 16px; border-top: 1px solid #e6ebf2; overflow-wrap: anywhere; }
+.viz-plot { position: relative; width: 96%; margin: auto; padding-top: 16px; }
+.viz-plot svg { display: block; width: 100%; cursor: crosshair; }
+.viz-tip {
+  pointer-events: none;
+  position: absolute;
+  top: 25%;
+  background: #fffffffa;
+  box-shadow: 0 4px 20px #1934511c;
+  padding: 10px;
+  border-radius: 9px;
+  border: 1px solid #dce3ed;
+  font-size: 12px;
+  line-height: 1.7;
+}
+.viz-legend, .viz-detail, .viz-stats, .viz-status { color: #52657c; font-size: 12px; }
+.viz-legend { gap: 6px 14px; justify-content: center; padding: 8px 12px; }
+.viz-legend i { display: inline-block; width: 19px; margin-right: 6px; vertical-align: middle; }
+.viz-stats { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; padding: 14px; }
+.viz-stats div { border: 1px solid #e2e8f1; border-radius: 9px; background: #f9fbff; padding: 9px; }
+.viz-stats span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.viz-stats strong { display: block; color: #1c4eb4; font-size: 16px; margin-top: 6px; overflow-wrap: anywhere; }
+.viz-empty, .viz-status { text-align: center; padding: 12px; margin: auto; color: #596e89; }
+.viz-dialog { padding: 0; border: 0; width: 96vw; max-width: 96vw; border-radius: 14px; }
+.viz-dialog::backdrop { background: #12284788; }
+.viz-dialog .viz-card { min-height: 88vh; }
+.viz-dialog .viz-plot { max-width: 100vh; }
+.viz-dialog .viz-circuit { max-height: 78vh; }

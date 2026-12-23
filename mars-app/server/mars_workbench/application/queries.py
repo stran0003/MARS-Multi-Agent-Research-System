@@ -60,6 +60,9 @@ class Queries:
     def proposals(self, ref: RunRef):
         return envelope(self.research.proposals(ref))
 
+    def visuals(self, ref: RunRef, node_id: str):
+        return envelope(self.research.visuals(ref, node_id))
+
     def evolution(self, ref: RunRef):
         return envelope(self.research.evolution(ref))
 

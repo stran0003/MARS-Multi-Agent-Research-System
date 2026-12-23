@@ -198,12 +198,17 @@ def _would_cycle(parents: dict, source: str, target: str) -> bool:
     return False
 
 
-def evolution(reader: Reader, ref: RunRef, proposals: list[dict]) -> EvolutionGraph:
+def route_snapshot(reader: Reader):
     final = "step2/routes_final.json"
     snapshot = reader.load(final if reader.permitted(final) else "step2/families.json")
     entries = rows(obj(snapshot).get("routes", snapshot))
     counts = Counter(text(route.get("id")) for route in entries)
     routes = {route["id"]: route for route in entries if text(route.get("id")) and counts[text(route["id"])] == 1}
+    return snapshot, routes
+
+
+def evolution(reader: Reader, ref: RunRef, proposals: list[dict]) -> EvolutionGraph:
+    snapshot, routes = route_snapshot(reader)
     ledger = Measurements(reader)
     nodes = {}
     edges = []

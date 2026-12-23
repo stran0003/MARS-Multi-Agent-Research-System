@@ -11,6 +11,7 @@ from ..domain.models import EvolutionGraph, LiteratureView, ProposalView, RunSum
 from .legacy_artifacts_evolution import evolution
 from .legacy_artifacts_io import Reader, obj, rows, text
 from .legacy_artifacts_research import ResearchRound
+from .legacy_artifacts_visuals import visuals
 from .trace_normalizer import read_jsonl, trace_call_detail, trace_page
 
 _PAUSED = {"paused", "interrupted", "stopped"}
@@ -259,6 +260,9 @@ class LegacyArtifacts:
         for folder in self.reader.rounds():
             plans.extend(ResearchRound(self.reader, folder, self.ref).proposals())
         return ProposalView(self.ref, plans)
+
+    def visuals(self, node_id: str) -> dict:
+        return visuals(self.reader, node_id)
 
     def evolution(self) -> EvolutionGraph:
         return evolution(self.reader, self.ref, self.proposals().proposals)

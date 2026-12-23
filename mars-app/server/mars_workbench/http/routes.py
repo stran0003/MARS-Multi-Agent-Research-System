@@ -118,6 +118,10 @@ def routes(queries: Queries, commands: Commands) -> APIRouter:
     def proposals(pid: str, rid: str):
         return queries.proposals(run_ref(pid, rid))
 
+    @router.get(run + "/evolution/nodes/{node_id}/visuals")
+    def visuals(pid: str, rid: str, node_id: str):
+        return queries.visuals(run_ref(pid, rid), node_id)
+
     @router.get(run + "/evolution")
     def evolution(pid: str, rid: str):
         return queries.evolution(run_ref(pid, rid))

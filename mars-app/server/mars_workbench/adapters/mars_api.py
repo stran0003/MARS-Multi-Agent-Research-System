@@ -129,6 +129,10 @@ class ResearchAdapter:
         artifacts = self.artifacts(ref)
         return Projection(artifacts.proposals(), artifacts.warnings)
 
+    def visuals(self, ref: RunRef, node_id: str):
+        artifacts = self.artifacts(ref)
+        return Projection(artifacts.visuals(node_id), artifacts.warnings)
+
     def evolution(self, ref: RunRef):
         artifacts = self.artifacts(ref)
         return Projection(artifacts.evolution(), artifacts.warnings)

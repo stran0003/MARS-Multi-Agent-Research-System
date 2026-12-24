@@ -310,6 +310,15 @@ class Evolver:
         if notes_for_coder:
             brief['researcher_notes'] = list(dict.fromkeys(notes_for_coder))
         policy = self.coding_policy(workdir, runtime)
+        from mars.workspace import fill
+
+        quote = subprocess.list2cmdline if os.name == "nt" else shlex.join
+        cmd_values = self.kernel.values(workdir)
+        check_commands = "; ".join(
+            f"{name}: {quote(fill(spec['command'], cmd_values))}"
+            for name, spec in (cfg.get("checks") or {}).items()
+            if isinstance(spec, dict) and spec.get("command")
+        ) or "(none)"
         prompt = render(
             "implement",
             task=brief,
@@ -319,9 +328,11 @@ class Evolver:
             config_keys=cfg["editable_config_keys"],
             domain_rules=cfg["prompts"].get("implement") or "（项目未提供编码规则）",
             workdir=str(workdir.resolve()),
+            pack_dir=str(self.kernel.pack.resolve()),
             allowed_roots=", ".join(str(r) for r in [workdir.resolve(), self.kernel.pack.resolve()]),
             python_cmd=cfg["python"],
             allowed_commands=", ".join(cmd.strip() for cmd in ALLOWED_COMMANDS),
+            check_commands=check_commands,
         )
         from mars_memory.workflow import options as memory_options
         from mars_memory.workflow import transfer

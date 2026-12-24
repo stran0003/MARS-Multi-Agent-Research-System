@@ -57,6 +57,8 @@ class PermissionPolicy:
         self.prefixes = command_prefixes
 
     def _inside(self, raw: str) -> bool:
+        if os.name == "nt" and len(raw) >= 3 and raw[0] == "/" and raw[1].isalpha() and raw[2] == "/":
+            raw = f"{raw[1]}:{raw[2:]}"
         try:
             path = Path(raw).expanduser().resolve()
         except (OSError, ValueError):

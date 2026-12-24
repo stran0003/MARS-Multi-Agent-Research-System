@@ -657,6 +657,7 @@ def test_unbounded_outer_attempt_does_not_poison_late_substep_deadline(memory_ru
 
 
 def test_windows_python_allowlist_handles_slashes_quotes_msys_and_spaces(tmp_path):
+    import os
     from mars.codingagent import PermissionPolicy
     from mars.step2 import ALLOWED_COMMANDS
 
@@ -686,3 +687,16 @@ def test_windows_python_allowlist_handles_slashes_quotes_msys_and_spaces(tmp_pat
     ):
         ok, _ = policy.decide({"command": bad})
         assert not ok, f"Expected denied for {bad}"
+    # Reading check.py inside pack root via Windows path or MSYS /x/... path must pass; outside path must fail.
+    check_file = tmp_path / "check.py"
+    check_file.write_text("print('ok')", encoding="utf-8")
+    ok, reason = policy.decide({"file_path": str(check_file)})
+    assert ok, f"Expected allowed for {check_file}: {reason}"
+    if os.name == "nt" and len(str(check_file)) >= 3 and str(check_file)[1] == ":":
+        msys_path = f"/{str(check_file)[0].lower()}{str(check_file)[2:].replace(os.sep, '/')}"
+        ok, reason = policy.decide({"file_path": msys_path})
+        assert ok, f"Expected allowed for MSYS path {msys_path}: {reason}"
+        ok, reason = policy.decide({"command": f"cd {msys_path.rsplit('/', 1)[0]}"})
+        assert ok, f"Expected allowed for MSYS cd: {reason}"
+    ok, _ = policy.decide({"file_path": str(tmp_path.parent / "secret.py")})
+    assert not ok, "Expected denied for outside path"

@@ -25,7 +25,7 @@ roles:
   strong:
     provider: strong
     model: GLM-V5.2
-    max_tokens: 48000
+    max_tokens: 65536
     timeout: 1800
     idle_timeout: 600
     stream: auto
@@ -33,7 +33,7 @@ roles:
   fast:
     provider: fast
     model: model1
-    max_tokens: 32768
+    max_tokens: 65536
     timeout: 1800
     idle_timeout: 600
     stream: auto
@@ -41,7 +41,7 @@ roles:
   coder:
     provider: coder
     model: GLM-V5.2
-    max_tokens: 32768
+    max_tokens: 65536
     timeout: 1800
     idle_timeout: 600
     stream: auto

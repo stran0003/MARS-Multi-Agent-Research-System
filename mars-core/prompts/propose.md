@@ -47,3 +47,4 @@
 - 仅配置改动用 config_change.assignments 的 file/key/value 表达全部赋值，key 为点分键路径；只有完全无需代码改动时 requires_code=false。代码和配置混合或不确定时 requires_code=true。程序会核验文件、键范围和类型，training_overrides 本身不表示仅配置。
 
 - components 给出部件/主题标签，优先从记忆索引或项目声明中选择。新建名称同时列入 new_components；遗漏时程序会自动登记，不要为了避开登记而改用不贴切的已有标签。不使用提案编号。condition_difference 写与历史否定实验相比改变的协议条件。
+- 严格控制篇幅：思考过程简短直达核心，禁止反复推演；整份提案 JSON 总字数控制在 2000 字以内，其中 implementation_spec 控制在 500 字以内（写清模块结构、张量形状、初始化与算力算式即可，禁止贴完整源码），其余文本字段各控制在 200 字以内，避免输出过长被截断。

@@ -122,7 +122,12 @@ def without_disabled_thinking(params: dict) -> dict:
 
 
 def schema_message(schema):
-    instruction = "只输出一个 JSON 对象，不要输出其他文字。思考与字段表述保持简洁，优先完成所有必填字段。JSON 必须符合下面的 JSON Schema：\n"
+    instruction = (
+        "只输出一个 JSON 对象，不要输出其他文字。"
+        "思考过程务必简明扼要、直接切入结论，禁止反复推演或长篇复述；"
+        "JSON 正文总字数控制在 2000 字以内，单个长文本字段控制在 300 字以内，优先写全所有必填字段，禁止贴大段完整代码。"
+        "JSON 必须符合下面的 JSON Schema：\n"
+    )
     return {"role": "user", "content": instruction + json.dumps(schema.model_json_schema(), ensure_ascii=False)}
 
 
@@ -949,23 +954,23 @@ class LLM:
         if tag.startswith(("step1.", "onboarding.", "director.")):
             stage = tag.split(".")[1].split(":")[0]
             limit = {
-                "propose": 32768,
-                "evaluate": 32768,
-                "analyze": 24576,
-                "design": 24576,
-                "critique": 24576,
-                "judge": 24576,
-                "card": 24576,
-                "screen": 24576,
-                "predict": 24576,
-            }.get(stage, 16384)
+                "propose": 65536,
+                "evaluate": 65536,
+                "analyze": 49152,
+                "design": 49152,
+                "critique": 49152,
+                "judge": 49152,
+                "card": 49152,
+                "screen": 49152,
+                "predict": 49152,
+            }.get(stage, 32768)
             if tag.startswith('director.'):
                 # A reply to the user: a contract draft or a table, plus the reasoning of models that always think,
                 # does not fit a tight stage cap and came back cut off with nothing to show.
-                limit = 32768
+                limit = 65536
             if stage == 'revise':
                 # The structured caller sizes revisions from the actual proposal and model capability.
-                limit = max(32768, self.revision_limit(role, messages))
+                limit = max(65536, self.revision_limit(role, messages))
             configured_max = int(self.roles[role].get('max_tokens') or 0)
             if configured_max > limit:
                 limit = configured_max

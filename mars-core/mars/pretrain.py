@@ -27,7 +27,7 @@ class CheckVerdict(BaseModel):
 
 
 def fast_check(run, tag, payload, fallback):
-    scope = run.llm.interactive(time.monotonic() + 180, seconds=180) if hasattr(run.llm, 'interactive') else nullcontext()
+    scope = run.llm.interactive(time.monotonic() + 600, seconds=600) if hasattr(run.llm, 'interactive') else nullcontext()
     try:
         with scope:
             answer = structured(

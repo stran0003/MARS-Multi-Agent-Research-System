@@ -113,8 +113,8 @@ class Summaries:
                 'subject': entry.id,
             }
             # A summary is optional and bounded; it must never enter indefinite model outage waiting.
-            deadline = min(time.monotonic() + 120, getattr(llm._local, 'recovery_deadline', float('inf')))
-            with llm.interactive(deadline, seconds=120):
+            deadline = min(time.monotonic() + 600, getattr(llm._local, 'recovery_deadline', float('inf')))
+            with llm.interactive(deadline, seconds=600):
                 text = llm.text('fast', messages, tag='context.summary', max_tokens=output_tokens).strip()
             if not text or len(text) > entry.summary_limit:
                 return self._fallback(entry, '模型摘要为空或超过字符上限')

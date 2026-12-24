@@ -19,7 +19,7 @@ DEFAULTS = {
     'initialization_repairs': 2,
     'program_gate': True,
     'predictions': True,
-    'prediction_seconds': 180.0,
+    'prediction_seconds': 600.0,
     'reference_repairs': 2,
     'review_disagreement_threshold': 2.0,
     'holdout': True,

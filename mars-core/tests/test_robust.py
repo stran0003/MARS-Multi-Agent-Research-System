@@ -713,11 +713,11 @@ def test_interactive_long_budget_not_clamped_to_45s(memory_run, monkeypatch):
     import mars.llm as llm_mod
 
     monkeypatch.setattr(llm_mod, 'raw_completion', fake_raw)
-    run.llm.roles['fast']['timeout'] = 300
+    run.llm.roles['fast']['timeout'] = 1800
     with run.llm.interactive(time.monotonic() + 60, seconds=60):
         run.llm._adaptive('fast', [{'role': 'user', 'content': 'hi'}])
-    with run.llm.interactive(time.monotonic() + 180, seconds=180):
+    with run.llm.interactive(time.monotonic() + 600, seconds=600):
         run.llm._adaptive('fast', [{'role': 'user', 'content': 'hi'}])
     assert len(seen) >= 2
     assert seen[-2]['first_output_timeout'] <= 45 and seen[-2]['idle_timeout'] <= 30
-    assert seen[-1]['first_output_timeout'] > 120 and seen[-1]['idle_timeout'] >= 60
+    assert seen[-1]['first_output_timeout'] >= 500 and seen[-1]['idle_timeout'] >= 500

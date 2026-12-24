@@ -290,7 +290,7 @@ def raw_completion(
             spec["api_key"],
             body,
             float(spec["timeout"]),
-            float(spec.get("idle_timeout", 180)),
+            float(spec.get("idle_timeout", 600)),
             on_delta=on_delta,
             first_output_timeout=spec.get('first_output_timeout'),
             **({'cancel_check': cancel_check} if cancel_check else {}),
@@ -301,7 +301,7 @@ def raw_completion(
             spec["api_key"],
             body,
             float(spec["timeout"]),
-            float(spec.get("idle_timeout", 180)),
+            float(spec.get("idle_timeout", 600)),
             **({'cancel_check': cancel_check} if cancel_check else {}),
         )
         first = None  # the first token is unobservable in a buffered response
@@ -759,7 +759,7 @@ class LLM:
         if getattr(self._local, 'interactive', False):
             budget_s = float(getattr(self._local, 'interactive_seconds', 60) or 60)
             spec['first_output_timeout'] = min(45 if budget_s <= 60 else budget_s, spec['timeout'])
-            spec['idle_timeout'] = min(30 if budget_s <= 60 else max(60.0, budget_s / 2), spec['timeout'])
+            spec['idle_timeout'] = min(30 if budget_s <= 60 else max(300.0, budget_s), spec['timeout'])
         if math.isfinite(deadline):
             timeout_seconds = min(timeout_seconds if timeout_seconds is not None else float('inf'), deadline - started)
         profile = self.profile(role)
@@ -908,8 +908,8 @@ class LLM:
                 for role in roles:
                     try:
                         spec = self.deployment(role)
-                        spec['timeout'] = min(float(spec['timeout']), 30, max(0.001, remaining))
-                        spec['idle_timeout'] = min(float(spec.get('idle_timeout', 180)), 15)
+                        spec['timeout'] = min(float(spec['timeout']), 90, max(0.001, remaining))
+                        spec['idle_timeout'] = min(float(spec.get('idle_timeout', 600)), 60)
                         configured = spec.get("stream")
                         preferred = (
                             configured

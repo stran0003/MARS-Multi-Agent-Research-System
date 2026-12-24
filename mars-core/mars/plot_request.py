@@ -113,8 +113,8 @@ def _model(root, text, context, rows, chosen, labels, llm, deadline=None):
             ensure_ascii=False,
         )
     )
-    deadline = deadline or time.monotonic() + 180
-    with llm.interactive(deadline, 60) if hasattr(llm, 'interactive') else nullcontext():
+    deadline = deadline or time.monotonic() + 600
+    with llm.interactive(deadline, 600) if hasattr(llm, 'interactive') else nullcontext():
         value = llm.structured('fast', [{'role': 'user', 'content': prompt}], Result, tag='director.plot')
     if value.action not in {'figure', 'answer'}:
         return {'action': 'answer', 'args': {'text': '请补充图型和数据字段', 'experiments': []}}

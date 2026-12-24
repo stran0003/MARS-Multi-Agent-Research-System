@@ -721,3 +721,12 @@ def test_interactive_long_budget_not_clamped_to_45s(memory_run, monkeypatch):
     assert len(seen) >= 2
     assert seen[-2]['first_output_timeout'] <= 45 and seen[-2]['idle_timeout'] <= 30
     assert seen[-1]['first_output_timeout'] >= 500 and seen[-1]['idle_timeout'] >= 500
+
+
+def test_objectives_rejects_unknown_expected_gate_key():
+    from mars.objectives import validate
+
+    cfg = {'metrics': {'primary': 'loss', 'fields': {'loss': {'better': 'lower'}, 'macs': {'better': 'lower'}}}, 'checks': {}}
+    with pytest.raises(ValueError, match='expected'):
+        validate({'gates': [{'metric': 'macs', 'acceptable': 40000, 'expected': 28000}]}, cfg)
+    validate({'gates': [{'metric': 'macs', 'acceptable': 40000, 'max': 28000}]}, cfg)

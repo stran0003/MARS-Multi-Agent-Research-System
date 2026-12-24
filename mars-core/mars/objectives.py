@@ -61,6 +61,8 @@ def gates(targets: dict, primary: str) -> list[dict]:
 
 def validate(targets: dict, cfg: dict) -> None:
     for gate in gates(targets, cfg["metrics"]["primary"]):
+        if "expected" in gate:
+            raise ValueError("targets.gates 不支持 expected 字段；请使用 min、max 或 max_worse 指定期望边界")
         if "check" in gate:
             if gate["check"] not in cfg["checks"] or not gate.get("field"):
                 raise ValueError("目标引用了未声明的检查，或缺少 field")

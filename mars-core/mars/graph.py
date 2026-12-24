@@ -402,9 +402,23 @@ def node_verify(state, config, run):
                     },
                     auto=state.get("auto_approve", False),
                 )
+                if (
+                    isinstance(answer, dict)
+                    and answer.get("decision") == "stop"
+                    and policy(run)['continuous_evolution']
+                    and 'reverify' in gates.config(run.run_dir)['director_for_human']
+                ):
+                    # In autonomous continuous evolution, an AI director declining reverify should not kill the entire run.
+                    run.event(
+                        'gate',
+                        '连续进化模式下将主控 reverify stop 降级为跳过该候选复验并继续探索',
+                        family=family['id'],
+                        iteration=record['iteration'],
+                    )
+                    answer = {**answer, 'decision': 'pass', 'approve': False, 'decline_verify': True}
                 if action := gate_action(answer):
                     return {'routes': routes, **action}
-                if isinstance(answer, dict) and answer.get("approve") is False:
+                if isinstance(answer, dict) and (answer.get("approve") is False or answer.get("decline_verify")):
                     record["evidence"].pop("needs_verify", None)
                     record["evidence"]["verification_declined"] = True
             saved = f"step2/{family['id']}/i{record['iteration']}/record.json"

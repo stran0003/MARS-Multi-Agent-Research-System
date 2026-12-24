@@ -523,7 +523,8 @@ def review(run, gate, identity, payload, *, auto=False):
                         [
                             {
                                 'role': 'user',
-                                'content': '检查当前产物并给出结构化把关结论。保留目标与约束；意见或理由写入 comment。\n'
+                                'content': '检查当前产物并给出结构化把关结论。保留目标与约束；意见或理由写入 comment。'
+                                + ('\n注意：在 reverify 把关点，decision="stop" 会终止整项研究；若仅认为当前候选不值得复验，请勿使用 stop，仍可通过 pass 或等待持续进化探索其他方案。\n' if gate == 'reverify' else '\n')
                                 + json.dumps(
                                     {
                                         'gate': gate,

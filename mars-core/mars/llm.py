@@ -624,15 +624,17 @@ class LLM:
     @contextmanager
     def interactive(self, deadline, seconds=60):
         """Interactive QA must return rather than enter the research outage-wait loop."""
-        previous = {k: getattr(self._local, k, None) for k in ('recovery_deadline', 'interactive')}
+        previous = {k: getattr(self._local, k, None) for k in ('recovery_deadline', 'interactive', 'interactive_seconds')}
         self._local.recovery_deadline = min(deadline, time.monotonic() + seconds)
         self._local.interactive = True
+        self._local.interactive_seconds = float(seconds)
         try:
             yield
         finally:
             for key, value in previous.items():
                 if value is None:
-                    delattr(self._local, key)
+                    if hasattr(self._local, key):
+                        delattr(self._local, key)
                 else:
                     setattr(self._local, key, value)
 
@@ -755,8 +757,9 @@ class LLM:
             raise ModelUnavailable('当前步骤的自动重试时间已用完')
         spec['timeout'] = min(float(spec['timeout']), deadline - started)
         if getattr(self._local, 'interactive', False):
-            spec['first_output_timeout'] = min(45, spec['timeout'])
-            spec['idle_timeout'] = min(30, spec['timeout'])
+            budget_s = float(getattr(self._local, 'interactive_seconds', 60) or 60)
+            spec['first_output_timeout'] = min(45 if budget_s <= 60 else budget_s, spec['timeout'])
+            spec['idle_timeout'] = min(30 if budget_s <= 60 else max(60.0, budget_s / 2), spec['timeout'])
         if math.isfinite(deadline):
             timeout_seconds = min(timeout_seconds if timeout_seconds is not None else float('inf'), deadline - started)
         profile = self.profile(role)

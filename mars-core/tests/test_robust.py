@@ -700,3 +700,24 @@ def test_windows_python_allowlist_handles_slashes_quotes_msys_and_spaces(tmp_pat
         assert ok, f"Expected allowed for MSYS cd: {reason}"
     ok, _ = policy.decide({"file_path": str(tmp_path.parent / "secret.py")})
     assert not ok, "Expected denied for outside path"
+
+
+def test_interactive_long_budget_not_clamped_to_45s(memory_run, monkeypatch):
+    run, _ = memory_run
+    seen = []
+
+    def fake_raw(spec, messages, streaming, **params):
+        seen.append(dict(spec))
+        return ({'choices': [{'message': {'content': '{"ok": true}'}, 'finish_reason': 'stop'}]}, 0.01, 0.02)
+
+    import mars.llm as llm_mod
+
+    monkeypatch.setattr(llm_mod, 'raw_completion', fake_raw)
+    run.llm.roles['fast']['timeout'] = 300
+    with run.llm.interactive(time.monotonic() + 60, seconds=60):
+        run.llm._adaptive('fast', [{'role': 'user', 'content': 'hi'}])
+    with run.llm.interactive(time.monotonic() + 180, seconds=180):
+        run.llm._adaptive('fast', [{'role': 'user', 'content': 'hi'}])
+    assert len(seen) >= 2
+    assert seen[-2]['first_output_timeout'] <= 45 and seen[-2]['idle_timeout'] <= 30
+    assert seen[-1]['first_output_timeout'] > 120 and seen[-1]['idle_timeout'] >= 60

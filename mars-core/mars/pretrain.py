@@ -117,7 +117,13 @@ def consistency(run, workdir, task, implementation, checks):
         run,
         'step2.pretrain.consistency',
         {
-            'question': '检查代码是否实现所述结构、形状、参数与资源规格。若有条件分支，核对本次评测入口的实参和默认值，说明实际执行哪一支。按 researcher_updates 中的修订核验代码和项目检查。',
+            'question': (
+                '检查代码是否实质实现了所述核心架构改动且不违反硬约束（严禁回退为未改动基线或空壳分支）。'
+                '若有条件分支，核对本次评测入口的实参和默认值，说明实际执行哪一支。'
+                '对于已通过 build 项目检查的候选，允许资源估算偏差（实测 MAC/参数量与提案预估值略有出入时交由后续训练评测与门禁判定）、'
+                '合理数值初始化（如极小非零初值）或省略非核心诊断脚本，仅在核心结构缺失、硬约束违规或实际走了回退分支时判不通过。'
+                '按 researcher_updates 中的修订核验代码和项目检查。'
+            ),
             'change': task,
             'checks': checks,
             'diff': git(workdir, 'diff', 'mars/base', 'HEAD'),

@@ -654,3 +654,26 @@ def test_unbounded_outer_attempt_does_not_poison_late_substep_deadline(memory_ru
     deadline = attempt(run, 'step1', outer, bounded=False)
     assert deadline > time.monotonic()
     assert getattr(run.llm._local, 'recovery_deadline', float('inf')) == float('inf')
+
+
+def test_windows_python_allowlist_handles_slashes_quotes_msys_and_spaces(tmp_path):
+    from mars.codingagent import PermissionPolicy
+    from mars.step2 import ALLOWED_COMMANDS
+
+    py1 = r"D:\anaconda3\python.exe"
+    py2 = r"C:\Program Files\Python312\python.exe"
+    policy = PermissionPolicy([tmp_path], ALLOWED_COMMANDS + [py1 + " ", f'"{py2}" '])
+    for cmd in (
+        r'D:\anaconda3\python.exe -c "print(1)"',
+        r'D:/anaconda3/python.exe -c "print(1)"',
+        r'"D:\anaconda3\python.exe" -c "print(1)"',
+        r'/d/anaconda3/python.exe -c "print(1)"',
+        r'"C:\Program Files\Python312\python.exe" -c "print(1)"',
+        r'python.exe -c "print(1)"',
+        'pwd',
+    ):
+        ok, reason = policy.decide({"command": cmd})
+        assert ok, f"Expected allowed for {cmd}: {reason}"
+    for bad in ('powershell -c "dir"', 'git push origin main', 'curl http://example.com'):
+        ok, _ = policy.decide({"command": bad})
+        assert not ok, f"Expected denied for {bad}"

@@ -104,6 +104,20 @@ class PermissionPolicy:
             segment in ('head', 'tail') and segment + ' ' in self.prefixes
         ):
             return True, ""
+        if os.name == "nt" and words:
+            def _norm_nt(token: str) -> str:
+                s = token.replace("\\", "/")
+                if len(s) >= 3 and s[0] == "/" and s[1].isalpha() and s[2] == "/":
+                    s = f"{s[1]}:{s[2:]}"
+                return s.lower()
+
+            head = _norm_nt(words[0])
+            for prefix in self.prefixes:
+                raw = prefix.strip().strip("\"'")
+                if not raw or (" " in raw and not raw.lower().endswith(".exe")):
+                    continue
+                if head == _norm_nt(raw):
+                    return True, ""
         return False, f"命令不在白名单：{segment[:200]}"
 
 

@@ -46,11 +46,13 @@ from mars.workspace import EvalJob, git, running_job, worse_by
 
 ALLOWED_COMMANDS = [
     "python ",
+    "python.exe ",
     "python3 ",
     "git status",
     "git diff",
     "git log",
     "ls",
+    "pwd",
     "cat ",
     "head ",
     "tail ",
@@ -307,6 +309,7 @@ class Evolver:
             brief['modules'] = route['proposal']['changes']
         if notes_for_coder:
             brief['researcher_notes'] = list(dict.fromkeys(notes_for_coder))
+        policy = self.coding_policy(workdir, runtime)
         prompt = render(
             "implement",
             task=brief,
@@ -315,6 +318,10 @@ class Evolver:
             editable=cfg["editable_files"],
             config_keys=cfg["editable_config_keys"],
             domain_rules=cfg["prompts"].get("implement") or "（项目未提供编码规则）",
+            workdir=str(workdir.resolve()),
+            allowed_roots=", ".join(str(r) for r in [workdir.resolve(), self.kernel.pack.resolve()]),
+            python_cmd=cfg["python"],
+            allowed_commands=", ".join(cmd.strip() for cmd in ALLOWED_COMMANDS),
         )
         from mars_memory.workflow import options as memory_options
         from mars_memory.workflow import transfer
@@ -325,7 +332,6 @@ class Evolver:
             prompt += '\n# 指定技能\n' + '\n'.join(entry.full for entry in skill_entries)
         if self.run.llm.profile("strong")["tier"] == "weak":
             prompt += "\n当前使用弱档模型。只执行给定改动、诊断和评测，不得自主发起寻优任务。"
-        policy = self.coding_policy(workdir, runtime)
         turns: list[dict[str, Any]] = []
 
         async def session_loop() -> dict | None:

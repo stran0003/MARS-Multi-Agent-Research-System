@@ -640,3 +640,17 @@ def test_evaluation_slot_detects_nested_self_deadlock_and_static_lock_audit(tmp_
                     if name in forbidden_in_slot:
                         violations.append(f'{path.name}:{sub.lineno} calls {name} inside evaluation_slot')
     assert not violations, violations
+
+
+def test_unbounded_outer_attempt_does_not_poison_late_substep_deadline(memory_run):
+    run, _ = memory_run
+    run.contract['budget']['step_retry_seconds'] = 0
+
+    def outer():
+        # Inner substep gets a fresh retry budget instead of inheriting an expired outer macro-node timer.
+        run.contract['budget']['step_retry_seconds'] = 60
+        return attempt(run, 'step1.judge.strong', lambda: run.llm._local.recovery_deadline)
+
+    deadline = attempt(run, 'step1', outer, bounded=False)
+    assert deadline > time.monotonic()
+    assert getattr(run.llm._local, 'recovery_deadline', float('inf')) == float('inf')

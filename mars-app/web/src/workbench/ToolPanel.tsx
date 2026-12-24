@@ -104,6 +104,7 @@ function NewStudy({pid, run, open, t}: Props) {
       budget: {
         ...flatBudget,
         hours: 72,
+        debate_rounds: 1,
         repair_turns: 4,
         screen: {steps: screenSteps, seeds, margin_floor: 0},
         verify: {steps: verifySteps, seed: seeds[0], seeds: [seeds[0]]},

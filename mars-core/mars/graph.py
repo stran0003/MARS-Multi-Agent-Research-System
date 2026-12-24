@@ -85,7 +85,9 @@ def guarded(function):
 
                 with edit(run.run_dir, 'timing.json') as timing:
                     timing.pop('finished_at', None)
-            result = attempt(run, phase, lambda: function(state, config, run))
+            # Macro graph nodes (e.g. step1/evolve) span many LLM steps and obey stage/run budgets directly;
+            # bounding the whole node with step_retry_seconds would expire before late sub-steps like step1.judge.
+            result = attempt(run, phase, lambda: function(state, config, run), bounded=False)
             llm = getattr(run, 'llm', None)
             if llm is not None and hasattr(llm, 'raise_if_account_error'):
                 llm.raise_if_account_error()

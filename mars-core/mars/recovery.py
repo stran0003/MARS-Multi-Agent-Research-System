@@ -130,17 +130,22 @@ def degraded(run, tag, error, action, subject=None) -> None:
     run.event("recovery", action, **item)
 
 
-def attempt(run, tag, call):
+def attempt(run, tag, call, *, bounded: bool = True):
     """Only repeat operations with durable receipts or without side effects."""
     config, started = limits(run), time.monotonic()
     previous = getattr(run.llm._local, 'recovery_deadline', float('inf'))
-    run.llm._local.recovery_deadline = min(previous, started + float(config['step_retry_seconds']))
+    if bounded:
+        run.llm._local.recovery_deadline = min(previous, started + float(config['step_retry_seconds']))
     try:
         for index in range(int(config["step_retries"]) + 1):
             try:
                 return call()
             except Exception as error:
-                remaining = run.llm._local.recovery_deadline - time.monotonic()
+                remaining = (
+                    run.llm._local.recovery_deadline - time.monotonic()
+                    if bounded
+                    else started + float(config['step_retry_seconds']) - time.monotonic()
+                )
                 if not transient(error) or index >= config["step_retries"] or remaining <= 0:
                     error.mars_retries = index
                     raise
@@ -153,7 +158,8 @@ def attempt(run, tag, call):
                 else:
                     time.sleep(delay)
     finally:
-        run.llm._local.recovery_deadline = previous
+        if bounded:
+            run.llm._local.recovery_deadline = previous
 
 
 def optional(run, tag, call, fallback, reason, *, subject=None):

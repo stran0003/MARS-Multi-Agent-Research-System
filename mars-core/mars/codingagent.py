@@ -78,20 +78,66 @@ class PermissionPolicy:
                 return False, f"命令含禁止内容：{lowered[:200]}"
             if "$(" in lowered or "`" in lowered:
                 return False, f"命令含命令替换：{lowered[:200]}"
+            shell_vars: dict[str, str] = {}
             for segment in split_command(lowered):
-                ok, reason = self._segment_ok(segment)
+                ok, reason = self._segment_ok(segment, shell_vars)
                 if not ok:
                     return False, reason
         return True, "within policy"
 
-    def _segment_ok(self, segment: str) -> tuple[bool, str]:
-        """`cd <dir>` and `rm -f <files>` are allowed inside the roots; everything else must match the allowlist."""
+    def _prefix_allowed(self, segment: str, head: str) -> bool:
+        if any(segment.startswith(prefix) for prefix in self.prefixes) or (
+            segment in ('head', 'tail') and segment + ' ' in self.prefixes
+        ):
+            return True
+        if head and any(head == prefix.strip().strip("\"'") for prefix in self.prefixes if " " not in prefix.strip()):
+            return True
+        if os.name == "nt" and head:
+            def _norm_nt(token: str) -> str:
+                s = token.replace("\\", "/")
+                if len(s) >= 3 and s[0] == "/" and s[1].isalpha() and s[2] == "/":
+                    s = f"{s[1]}:{s[2:]}"
+                return s.lower()
+
+            norm_head = _norm_nt(head)
+            for prefix in self.prefixes:
+                raw = prefix.strip().strip("\"'")
+                if not raw or (" " in raw and not raw.lower().endswith(".exe")):
+                    continue
+                if norm_head == _norm_nt(raw):
+                    return True
+        return False
+
+    def _segment_ok(self, segment: str, shell_vars: dict[str, str] | None = None) -> tuple[bool, str]:
+        """`cd <dir>`, `rm -f <files>` and safe VAR=... assignments are allowed inside roots; others must match allowlist."""
         if not segment:
             return True, ""
+        shell_vars = shell_vars if shell_vars is not None else {}
         try:
-            words = [w.strip("\"'") for w in shlex.split(segment, posix=os.name != "nt")]  # keep Windows backslashes
+            raw_words = shlex.split(segment, posix=os.name != "nt")  # keep Windows backslashes
         except ValueError:  # unbalanced quotes after splitting a compound command
-            words = segment.split()
+            raw_words = segment.split()
+        words = [w.strip("\"'") for w in raw_words]
+        # Handle pure `VAR=value` assignments (e.g. `PY="D:\anaconda3\python.exe" && "$PY" ...`) and inline env prefixes.
+        idx = 0
+        while idx < len(raw_words) and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", raw_words[idx]):
+            name, raw_val = raw_words[idx].split("=", 1)
+            val = raw_val.strip("\"'")
+            if _absolute(val) and not self._inside(val) and not self._prefix_allowed(val, val):
+                return False, f"赋值路径不在允许范围内：{segment[:200]}"
+            shell_vars[name] = val
+            idx += 1
+        if idx == len(raw_words):
+            return True, ""
+        if idx > 0:
+            raw_words = raw_words[idx:]
+            words = words[idx:]
+            segment = " ".join(raw_words)
+        if words:
+            m = re.fullmatch(r"\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?", words[0])
+            if m and m.group(1) in shell_vars:
+                words[0] = shell_vars[m.group(1)]
+                segment = words[0] + (" " + " ".join(raw_words[1:]) if len(raw_words) > 1 else "")
         if words and words[0] == "cd":
             return (len(words) == 2 and self._inside(words[1]), f"cd 目标不在允许范围内：{segment[:200]}")
         if words and words[0] == "rm" and set(words[1:2]) <= {"-f"}:
@@ -100,24 +146,8 @@ class PermissionPolicy:
                 bool(targets) and all(not _absolute(w) and ".." not in w or self._inside(w) for w in targets),
                 f"删除目标不在允许范围内：{segment[:200]}",
             )
-        if any(segment.startswith(prefix) for prefix in self.prefixes) or (
-            segment in ('head', 'tail') and segment + ' ' in self.prefixes
-        ):
+        if self._prefix_allowed(segment, words[0] if words else ""):
             return True, ""
-        if os.name == "nt" and words:
-            def _norm_nt(token: str) -> str:
-                s = token.replace("\\", "/")
-                if len(s) >= 3 and s[0] == "/" and s[1].isalpha() and s[2] == "/":
-                    s = f"{s[1]}:{s[2:]}"
-                return s.lower()
-
-            head = _norm_nt(words[0])
-            for prefix in self.prefixes:
-                raw = prefix.strip().strip("\"'")
-                if not raw or (" " in raw and not raw.lower().endswith(".exe")):
-                    continue
-                if head == _norm_nt(raw):
-                    return True, ""
         return False, f"命令不在白名单：{segment[:200]}"
 
 

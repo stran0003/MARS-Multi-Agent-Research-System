@@ -670,10 +670,19 @@ def test_windows_python_allowlist_handles_slashes_quotes_msys_and_spaces(tmp_pat
         r'/d/anaconda3/python.exe -c "print(1)"',
         r'"C:\Program Files\Python312\python.exe" -c "print(1)"',
         r'python.exe -c "print(1)"',
+        r'PY="D:\anaconda3\python.exe" && "$PY" -c "print(1)"',
+        r'PY="D:/anaconda3/python.exe"; ${PY} -c "print(1)"',
+        r'PYTHONUTF8=1 D:\anaconda3\python.exe -c "print(1)"',
         'pwd',
     ):
         ok, reason = policy.decide({"command": cmd})
         assert ok, f"Expected allowed for {cmd}: {reason}"
-    for bad in ('powershell -c "dir"', 'git push origin main', 'curl http://example.com'):
+    for bad in (
+        'powershell -c "dir"',
+        'git push origin main',
+        'curl http://example.com',
+        'X="powershell" && $X -c "dir"',
+        r'X="C:\Windows\System32\cmd.exe" && $X /c dir',
+    ):
         ok, _ = policy.decide({"command": bad})
         assert not ok, f"Expected denied for {bad}"

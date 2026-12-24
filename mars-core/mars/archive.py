@@ -45,7 +45,7 @@ def select(candidates: list[dict], baseline: dict, families: list[dict], count: 
     eligible = {
         f["id"]: f for f in families if f.get("status", "active") == "active" and f.get("refuted_streak", 0) < 4
     }
-    ranked = layers([*[c for c in candidates if c["family"] in eligible], baseline])
+    ranked = layers([*[c for c in candidates if c["family"] in eligible or c.get("details", {}).get("seed")], baseline])
     pool = [c for layer in ranked for c in layer]
     weights = {
         c["id"]: 1
@@ -146,7 +146,10 @@ class Archive:
 
     def parent_pool(self, candidates: list[dict]) -> list[dict]:
         if policy(self.run)['verify_only_frontier']:
-            return [c for c in candidates if _verified(c)]
+            return [
+                c for c in candidates
+                if _verified(c) or (c.get("details", {}).get("seed") and c["details"].get("feasible"))
+            ]
         return candidates
 
     def summary(self, families: list[dict] | None = None) -> dict:

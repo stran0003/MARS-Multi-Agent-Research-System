@@ -37,6 +37,7 @@ from mars.model_errors import raise_configuration
 from mars.objectives import assess, check_gates, numeric
 from mars.objectives import field as field  # noqa: PLC0414 - public re-export for existing callers
 from mars.objectives import gates as contract_gates
+from mars.osutil import is_within
 from mars.recovery import attempt, degraded, optional
 from mars.run import Run, render
 from mars.schemas import Decision, NextChange, Proposal, Suggestion
@@ -1002,7 +1003,6 @@ class Evolver:
                 return evidence
         if pretest_only:
             return evidence
-        s = self.budget["screen"]
         screen_base = self.baseline("screen")
         from mars_memory.integration import stage_material
         from mars_memory.workflow import options as memory_options
@@ -1014,42 +1014,8 @@ class Evolver:
             condition_fingerprint=next((row.get('condition_fingerprint', '') for row in screen_base.values()), ''),
             **memory_options(route.get('proposal', {})),
         )
-        results = self.ledger.evaluate_many(
-            [
-                self._evaluation(
-                    workdir,
-                    d,
-                    s["steps"],
-                    trajectory_seed(self.run) if self.policy['adaptive_seeds'] else s["seeds"][0],
-                    label=self._label(route["id"], tag, "screen"),
-                    checks=checks,
-                )
-                for d in self.stage_datasets["screen"]
-            ]
-        )
-        screen, passed = {}, True
-        for r in results:
-            b = screen_base[r["dataset"]]
-            if not r["ok"]:
-                screen[r["dataset"]] = {"ok": False, "error": r.get("error")}
-                passed = False
-                continue
-            worse = self._metric_rows(r, b)
-            ok = worse[self.primary] <= b["margin"]
-            screen[r["dataset"]] = {
-                "condition_fingerprint": r["condition_fingerprint"],
-                "metrics": r["metrics"],
-                "baseline_metrics": b["metrics"],
-                "worse_by": worse,
-                "primary": self.primary,
-                "margin": b["margin"],
-                "passed": ok,
-                "curve_tail": r.get("curve", [])[-5:],
-                "info": r.get("info"),
-                "run_dir": r["run_dir"],
-                "plots": r.get("plots", []),
-            }
-            passed &= ok
+        screen = self._screen(workdir, route["id"], tag, checks, screen_base)
+        passed = all(row.get("passed") for row in screen.values())
         evidence["screen"], evidence["screen_passed"] = screen, passed
         self.run.save(checkpoint, evidence)
         first = next((x for x in screen.values() if x.get("run_dir")), None)
@@ -1081,6 +1047,43 @@ class Evolver:
             '图片归档未完成，保留实测结果继续',
         )
         return evidence
+
+    def _screen(self, workdir, family, tag, checks, screen_base):
+        s = self.budget["screen"]
+        results = self.ledger.evaluate_many(
+            [
+                self._evaluation(
+                    workdir,
+                    d,
+                    s["steps"],
+                    trajectory_seed(self.run) if self.policy['adaptive_seeds'] else s["seeds"][0],
+                    label=self._label(family, tag, "screen"),
+                    checks=checks,
+                )
+                for d in self.stage_datasets["screen"]
+            ]
+        )
+        screen = {}
+        for r in results:
+            b = screen_base[r["dataset"]]
+            if not r["ok"]:
+                screen[r["dataset"]] = {"ok": False, "error": r.get("error")}
+                continue
+            worse = self._metric_rows(r, b)
+            screen[r["dataset"]] = {
+                "condition_fingerprint": r["condition_fingerprint"],
+                "metrics": r["metrics"],
+                "baseline_metrics": b["metrics"],
+                "worse_by": worse,
+                "primary": self.primary,
+                "margin": b["margin"],
+                "passed": worse[self.primary] <= b["margin"],
+                "curve_tail": r.get("curve", [])[-5:],
+                "info": r.get("info"),
+                "run_dir": r["run_dir"],
+                "plots": r.get("plots", []),
+            }
+        return screen
 
     def _verify_window(self, screen: dict) -> float:
         bounds = [float(screen["margin"]), float(self.budget["verify"].get("window", 0.0))]
@@ -2426,6 +2429,54 @@ class Evolver:
 
         return [max((margin(gate, row) for row in baseline.values()), default=0) for gate in objectives]
 
+    def _ensure_seeds(self, base_metrics, baseline_id):
+        for seed in self.kernel.cfg.get("seeds") or []:
+            name, target = seed["name"], seed["target"]
+            marker = f"step2/seeds/{name}.json"
+            if self.run.has(marker):
+                continue
+            family = f"SEED_{name}"
+            cand_name = f"{self.run.run_dir.name}-seed-{name}"
+            workdir = self.kernel.create_candidate(cand_name, "mars/base")
+            dest = workdir / target
+            if not is_within(dest, workdir) or dest.is_symlink() or not self.kernel.editable(target, workdir):
+                raise ValueError(f"种子目标不在可编辑范围内：{target}")
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(self.kernel.scope.path(seed["file"]), dest)
+            git(workdir, "add", "--", target)
+            if git(workdir, "diff", "--cached", "--name-only", "--", target):
+                git(workdir, "commit", "-m", f"MARS: seed {name}", "--", target)
+            commit = git(workdir, "rev-parse", "HEAD")
+            checks = self.kernel.checks(workdir, "measure")
+            screen = self._screen(workdir, family, "i1", checks, base_metrics)
+            assessment = assess(self.targets, self.metrics, screen, checks, base_metrics)
+            # A measured starting point can be sampled before it meets the optimization targets.
+            screen_ok = (
+                bool(screen) and screen.keys() == set(self.stage_datasets["screen"])
+                and all(row.get("ok", True) for row in checks.values())
+                and all(row.get("metrics") for row in screen.values())
+            )
+            base_commit = baseline_id.removeprefix("baseline:")
+            path = f"step2/{family}/i1/record.json"
+            record = {
+                "iteration": 1, "branch": f"cand/{cand_name}", "commit": commit,
+                "base_commit": base_commit, "parent_branch": "mars/base", "parents": [baseline_id],
+                "task": {"summary": seed["summary"]},
+                "implementation": {"ok": True, "method": "seed"},
+                "evidence": {"checks": checks, "screen": screen, "screen_passed": screen_ok},
+            }
+            self.run.save(path, record)
+            self.archive.store.record_candidate(
+                cand_name, parents=[baseline_id], commit_hash=commit, summary=seed["summary"],
+                family=family, stage="screen", card=seed["summary"][:300],
+                details={
+                    **assessment, "run": self.run.run_dir.name, "seed": True, "seed_name": name,
+                    "feasible": screen_ok, "parent_commit": base_commit, "record": path, "iteration": 1,
+                },
+            )
+            self.run.save(marker, {"candidate": cand_name, "commit": commit, "ok": screen_ok, "record": path})
+            self.run.event("step2", f"已入库可采样种子基线 {name}", seed=name, ok=screen_ok, candidate=cand_name)
+
     def round(self, routes: list[dict[str, Any]], number: int = 1) -> list[dict[str, Any]]:
         routes = copy.deepcopy(routes)
         gated = review_gates.code_review_enabled(self.run)
@@ -2513,11 +2564,12 @@ class Evolver:
             schedule = self.run.load(schedule_path)
         else:
             self.ledger.check()
+            baseline_id = "baseline:" + git(self.kernel.base, "rev-parse", "mars/base")
+            base_metrics = self.baseline("screen")
+            self._ensure_seeds(base_metrics, baseline_id)
             candidates = self.archive.candidates()
             counts = Counter(c["family"] for c in candidates)
             candidates = self.archive.parent_pool(candidates)
-            baseline_id = "baseline:" + git(self.kernel.base, "rev-parse", "mars/base")
-            base_metrics = self.baseline("screen")
             base_assessment = assess(
                 self.targets, self.metrics, base_metrics, self.kernel.checks(self.kernel.base, "measure"), base_metrics
             )
@@ -2588,6 +2640,8 @@ class Evolver:
                     family["status"] = "paused"
                     return
                 parent = slot["merge"][0] if slot["merge"] else slot["parent"]
+                if parent.get("details", {}).get("seed") or any(c["details"].get("seed") for c in slot["merge"]):
+                    family.pop("pretested", None)
                 family.update(
                     parent="mars/base" if parent["id"].startswith("baseline:") else "cand/" + parent["id"],
                     selected_parent=parent,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import fnmatch
 import hashlib
 import inspect as source_inspect
 import json
@@ -14,7 +15,7 @@ import sys
 import time
 from dataclasses import dataclass
 from functools import lru_cache
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
 import yaml
@@ -186,7 +187,10 @@ def rebase(value: Any, old: str, new: str) -> Any:
 def binding_id(binding: dict[str, Any], root: str | Path) -> str:
     """Factor out the project root so moving a folder preserves bindings and cached evaluations."""
     value = copy.deepcopy({k: v for k, v in binding.items() if k != 'id'})
-    value.get('config', {}).pop('default_datasets', None)
+    config = value.get('config', {})
+    config.pop('default_datasets', None)
+    if not config.get('seeds'):
+        config.pop('seeds', None)
     return digest(rebase(value, str(root), '<project>'))[:20]
 
 
@@ -525,6 +529,40 @@ def inspect(project_root: str | Path, *, metadata_only=False) -> tuple[dict[str,
             ),
             "repo.editable_files 必须是仓内相对路径或 glob 列表（留空表示仓内文件都可改）",
         )
+        seeds = []
+        entries = spec.get("seeds", [])
+        if not isinstance(entries, list):
+            raise TypeError("seeds 必须是列表")
+        for i, entry in enumerate(entries):
+            field = f"seeds[{i}]"
+            require(field, isinstance(entry, dict), f"{field} 必须是映射")
+            name = entry.get("name")
+            require(
+                field,
+                isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9_-]+", name)
+                and all(s["name"].lower() != name.lower() for s in seeds),
+                f"{field}.name 必须唯一且只能包含字母、数字、下划线和连字符",
+            )
+            file, target = entry.get("file"), entry.get("target", patterns[0])
+            for key, path in (("file", file), ("target", target)):
+                if not isinstance(path, str) or not path.strip():
+                    raise ValueError(f"{field}.{key} 必须是非空路径")
+                relative = PureWindowsPath(path)
+                if relative.anchor or ".." in relative.parts:
+                    raise ValueError(f"{field}.{key} 必须是安全的相对路径")
+            require(field, scope.path(file).is_file(), f"{field}.file 不存在：{file}")
+            target = PureWindowsPath(target).as_posix()
+            require(
+                field,
+                not any(ch in target for ch in "*?[:")
+                and ".git" not in target.lower().split("/")
+                and target != "."
+                and any(fnmatch.fnmatch(target, p) for p in patterns),
+                f"{field}.target 必须是 repo.editable_files 允许的具体文件路径",
+            )
+            summary = entry.get("summary", f"Seed baseline: {name}")
+            require(field, isinstance(summary, str), f"{field}.summary 必须是字符串")
+            seeds.append({"name": name, "file": file, "target": target, "summary": summary})
         context_files = repo.get("context_files") or []
         require(
             "repo.context_files",
@@ -764,6 +802,7 @@ def inspect(project_root: str | Path, *, metadata_only=False) -> tuple[dict[str,
             "checks": checks_cfg,
             "diagnostics": diagnostics,
             "editable_files": patterns,
+            "seeds": seeds,
             "editable_config_keys": keys,
             **({'editable_configs': editable_configs} if editable_configs else {}),
             "search_space": search_space,

@@ -269,3 +269,41 @@ def test_alpha_mcp_protocol_and_registry(monkeypatch, tmp_path, sse, key):
         "pdf_url": "https://arxiv.org/pdf/2501.01234",
     }
     assert second == {**papers[2], "source": "alphaxiv", "year": "2024"}
+
+
+def test_alpha_discover_papers_markdown_sse(monkeypatch):
+    md = (
+        "1. [ID=2509.19382] **Neural Network Framework for PIM** "
+        "(https://www.alphaxiv.org/abs/2509.19382?utm_source=alphaxiv-mcp). "
+        "Published 2025-09-21 by Lab · 2 votes: First paper abstract.\n"
+        "2. [ID=2407.21135v2] **External PIM Modelling** "
+        "(https://www.alphaxiv.org/abs/2407.21135v2). "
+        "Published 2024-07-30 · 5 votes: Second paper abstract."
+    )
+    body = "event: message\ndata: " + json.dumps({"jsonrpc": "2.0", "id": 1, "result": {"content": [{"type": "text", "text": md}]}})
+    opener = Mock(return_value=BytesIO(body.encode()))
+    monkeypatch.setattr(research.urllib.request, "urlopen", opener)
+    monkeypatch.setenv("ALPHAXIV_API_KEY", "test-key")
+    items = research.alphaxiv("passive intermodulation cancellation MIMO", limit=2, authorize=Mock())
+    req = opener.call_args.args[0]
+    sent = json.loads(req.data)
+    assert sent["params"]["name"] == "discover_papers"
+    assert sent["params"]["arguments"]["keywords"] == ["passive", "intermodulation", "cancellation", "MIMO"]
+    assert items == [
+        {
+            "source": "alphaxiv",
+            "title": "Neural Network Framework for PIM",
+            "abstract": "First paper abstract.",
+            "year": "2025",
+            "url": "https://arxiv.org/abs/2509.19382",
+            "pdf_url": "https://arxiv.org/pdf/2509.19382",
+        },
+        {
+            "source": "alphaxiv",
+            "title": "External PIM Modelling",
+            "abstract": "Second paper abstract.",
+            "year": "2024",
+            "url": "https://arxiv.org/abs/2407.21135",
+            "pdf_url": "https://arxiv.org/pdf/2407.21135",
+        },
+    ]

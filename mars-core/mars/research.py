@@ -317,23 +317,64 @@ def arxiv_web(
     return items
 
 
+def _parse_alphaxiv_markdown(text: str) -> list[dict[str, Any]]:
+    """Parse numbered Markdown paper entries returned by alphaXiv discover_papers."""
+    pattern = re.compile(
+        r"(?:^|\n)\s*\d+\.\s+\[ID=([^\]]+)\]\s+\*\*(.+?)\*\*\s+\((https?://[^)\s]+)\)(.*?)(?=(?:\n\s*\d+\.\s+\[ID=)|\Z)",
+        re.DOTALL,
+    )
+    items = []
+    for match in pattern.finditer(text):
+        paper_id = match[1].strip()
+        title = " ".join(match[2].split())
+        raw_url = match[3].split("?", 1)[0]
+        tail = match[4]
+        year_match = re.search(r"\bPublished\s+(\d{4})\b", tail)
+        year = year_match[1] if year_match else ""
+        abstract = ""
+        if ":" in tail:
+            abstract = " ".join(tail.split(":", 1)[1].split())
+        is_arxiv = bool(re.fullmatch(r"\d{4}\.\d{4,5}(?:v\d+)?|[a-z\-]+(?:\.[A-Z]{2})?/\d{7}(?:v\d+)?", paper_id))
+        clean_id = re.sub(r"v\d+$", "", paper_id) if is_arxiv else paper_id
+        url = f"https://arxiv.org/abs/{clean_id}" if is_arxiv else raw_url
+        pdf_url = f"https://arxiv.org/pdf/{clean_id}" if is_arxiv else ""
+        items.append(
+            {
+                "source": "alphaxiv",
+                "title": title,
+                "abstract": abstract,
+                "year": year,
+                "url": url,
+                "pdf_url": pdf_url,
+            }
+        )
+    return items
+
+
 def alphaxiv(
     query: str,
     limit: int = 6,
     base_url: str = "https://api.alphaxiv.org/mcp/v1",
     api_key_env: str = "ALPHAXIV_API_KEY",
-    tool: str = "full_text_papers_search",
+    tool: str = "discover_papers",
+    difficulty: int = 3,
     *,
     authorize=None,
 ) -> list[dict[str, Any]]:
     api_key = os.environ.get(api_key_env, "").strip()
     if not api_key:
         raise RuntimeError(f"alphaXiv API key missing in env {api_key_env}")
+    keywords = _arxiv_keywords(query) or [w for w in query.split() if w][:4] or [query.strip()]
+    arguments: dict[str, Any] = (
+        {"keywords": keywords, "question": query, "difficulty": max(1, min(10, int(difficulty)))}
+        if tool == "discover_papers"
+        else {"query": query, "limit": limit}
+    )
     payload = {
         "jsonrpc": "2.0",
         "id": 1,
         "method": "tools/call",
-        "params": {"name": tool, "arguments": {"query": query, "limit": limit}},
+        "params": {"name": tool, "arguments": arguments},
     }
     request = urllib.request.Request(
         base_url,
@@ -347,7 +388,7 @@ def alphaxiv(
     )
     (authorize or _authorize)("http_post")
     try:
-        with _urlopen(request, timeout=30) as response:
+        with _urlopen(request, timeout=60) as response:
             body = response.read().decode("utf-8", "replace").strip()
     except OSError as error:
         _check_account(error)
@@ -375,13 +416,21 @@ def alphaxiv(
         return value if isinstance(value, list) else []
 
     papers = records(result.get("structuredContent"))
+    markdown_items: list[dict[str, Any]] = []
     if not papers:
         for part in result.get("content") or []:
             if isinstance(part, dict) and isinstance(part.get("text"), str):
+                raw_text = part["text"]
                 try:
-                    papers.extend(records(json.loads(part["text"])))
+                    parsed = records(json.loads(raw_text))
+                    if parsed:
+                        papers.extend(parsed)
+                        continue
                 except json.JSONDecodeError:
-                    continue
+                    pass
+                markdown_items.extend(_parse_alphaxiv_markdown(raw_text))
+    if not papers and markdown_items:
+        return markdown_items[:limit]
     items = []
     for paper in papers:
         if len(items) >= limit:
@@ -545,7 +594,7 @@ class Library:
                     json_api, url=spec["url"], items=spec.get("items", ""), fields=spec["fields"], source=name
                 )
             else:
-                options = {"arxiv": ("mode",), "alphaxiv": ("api_key_env", "tool")}.get(kind, ())
+                options = {"arxiv": ("mode",), "alphaxiv": ("api_key_env", "tool", "difficulty")}.get(kind, ())
                 kwargs = {key: spec[key] for key in ("base_url", *options) if spec.get(key)}
                 fn = functools.partial(builtin[kind], **kwargs)
             found.append((name, kind == "web", functools.partial(fn, authorize=self.authorize)))

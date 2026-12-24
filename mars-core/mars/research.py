@@ -7,17 +7,58 @@ import hashlib
 import json
 import os
 import re
+import ssl
 import time
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
+from html.parser import HTMLParser
+from http.client import HTTPException
 from pathlib import Path
 from typing import Any
 
 from mars.model_errors import account_failure
 
 HEADERS = {"User-Agent": "MARS-research/0.1 (mailto:research-tooling@localhost)"}
+WEB_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+    ),
+    "Accept-Language": "en-US,en;q=0.9",
+}
+ARXIV_API = "https://export.arxiv.org/api/query"
+ARXIV_WEB = "https://arxiv.org/search/"
+ARXIV_STOP_WORDS = frozenset(
+    [
+        "the",
+        "and",
+        "for",
+        "with",
+        "from",
+        "using",
+        "via",
+        "into",
+        "that",
+        "this",
+        "over",
+        "under",
+        "between",
+        "about",
+        "are",
+        "was",
+        "were",
+        "has",
+        "have",
+        "can",
+        "its",
+        "our",
+        "non",
+        "all",
+        "per",
+    ]
+)
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_SOURCES = {
     "engines": {"arxiv": {}, "openalex": {}, "crossref": {}, "web": {}},
@@ -41,8 +82,8 @@ def _check_account(error):
 
 
 def _authorize(operation: str) -> None:
-    from mars.tools import ACTIVE, Registry
     from mars import jobs
+    from mars.tools import ACTIVE, Registry
 
     registry = ACTIVE.get()
     directory = jobs.current_directory()
@@ -64,15 +105,36 @@ def load_sources(path: Path | None = None) -> dict[str, Any]:
     )
 
 
-def _get(url: str, timeout: float = 30, attempts: int = 4, *, authorize=None) -> bytes:
+def _ssl_context() -> ssl.SSLContext | None:
+    if (
+        os.environ.get("MARS_SSL_NO_VERIFY", "").strip().lower() in {"1", "true", "yes"}
+        or os.environ.get("NODE_TLS_REJECT_UNAUTHORIZED", "").strip() == "0"
+    ):
+        return ssl._create_unverified_context()
+    return None
+
+
+def _urlopen(request: urllib.request.Request, timeout: float):
+    ctx = _ssl_context()
+    proxy = os.environ.get("MARS_RESEARCH_PROXY", "").strip()
+    if proxy:
+        handlers: list[Any] = [urllib.request.ProxyHandler({"http": proxy, "https": proxy})]
+        if ctx is not None:
+            handlers.append(urllib.request.HTTPSHandler(context=ctx))
+        return urllib.request.build_opener(*handlers).open(request, timeout=timeout)
+    options = {"context": ctx} if ctx is not None else {}
+    return urllib.request.urlopen(request, timeout=timeout, **options)
+
+
+def _get(url: str, timeout: float = 30, attempts: int = 4, *, authorize=None, headers=None) -> bytes:
     """GET with backoff on rate limits and transient TLS/proxy failures."""
     for attempt in range(attempts):
         (authorize or _authorize)('http_get')
         try:
-            request = urllib.request.Request(url, headers=HEADERS)
-            with urllib.request.urlopen(request, timeout=timeout) as response:
+            request = urllib.request.Request(url, headers=HEADERS if headers is None else headers)
+            with _urlopen(request, timeout=timeout) as response:
                 return response.read()
-        except Exception as error:  # noqa: BLE001 - retried, then re-raised
+        except Exception as error:
             _check_account(error)
             if attempt == attempts - 1 or (getattr(error, "code", None) not in (None, 429, 500, 502, 503, 504)):
                 raise
@@ -84,17 +146,45 @@ def _norm_title(title: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", title.lower()).strip()
 
 
+def _arxiv_keywords(query: str) -> list[str]:
+    return [w for w in re.findall(r"[A-Za-z0-9\-]+", query) if len(w) > 2 and w.lower() not in ARXIV_STOP_WORDS][:4]
+
+
+def _arxiv_queries(query: str):
+    words = _arxiv_keywords(query)
+    if words:
+        yield words
+    for size in range(len(words) - 1, 1, -1):
+        yield words[:size]
+
+
 def arxiv(
-    query: str, limit: int = 6, base_url: str = "https://export.arxiv.org/api/query", *, authorize=None
+    query: str, limit: int = 6, base_url: str = ARXIV_API, mode: str = "auto", *, authorize=None
 ) -> list[dict[str, Any]]:
-    words = [w for w in re.findall(r"[A-Za-z0-9\-]+", query) if len(w) > 2][:6]
-    terms = " AND ".join(f"all:{w}" for w in words)
-    data = _get(
-        base_url + "?" + urllib.parse.urlencode({"search_query": terms, "max_results": limit}), authorize=authorize
-    )
+    if mode == "web":
+        endpoint = ARXIV_WEB if base_url == ARXIV_API else base_url
+        return arxiv_web(query, limit=limit, base_url=endpoint, authorize=authorize)
+    if mode not in {"api", "auto"}:
+        raise ValueError(f"Unknown arXiv mode: {mode}")
     ns = {"a": "http://www.w3.org/2005/Atom"}
+    for words in _arxiv_queries(query):
+        terms = " AND ".join(f"all:{w}" for w in words)
+        params = urllib.parse.urlencode({"search_query": terms, "max_results": limit})
+        try:
+            data = _get(base_url + "?" + params, authorize=authorize)
+        except (PermissionError, SearchAccountError):
+            raise
+        except (OSError, HTTPException):
+            if mode == "api":
+                raise
+            return arxiv_web(query, limit=limit, authorize=authorize)
+        entries = ET.fromstring(data).findall("a:entry", ns)
+        if entries:
+            break
+    else:
+        return []
     items = []
-    for entry in ET.fromstring(data).findall("a:entry", ns):
+    for entry in entries[:limit]:
         link = entry.findtext("a:id", "", ns)
         items.append(
             {
@@ -104,6 +194,209 @@ def arxiv(
                 "year": entry.findtext("a:published", "", ns)[:4],
                 "url": link,
                 "pdf_url": link.replace("/abs/", "/pdf/"),
+            }
+        )
+    return items
+
+
+class _ArxivResults(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.items = []
+        self.item = None
+        self.field = ""
+        self.span_depth = 0
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        classes = (attrs.get("class") or "").split()
+        if tag == "li" and "arxiv-result" in classes:
+            self.item = {"source": "arxiv", "title": "", "year": "", "categories": []}
+        if self.item is None:
+            return
+        if tag == "p":
+            self.field = next((k for k in ("list-title", "title", "is-size-7") if k in classes), "")
+            self.parts = []
+        elif tag == "a" and self.field == "list-title":
+            match = re.search(r"/abs/([^?#]+)", attrs.get("href") or "")
+            if match:
+                arxiv_id = re.sub(r"v\d+$", "", match[1].rstrip("/"))
+                self.item["url"] = f"https://arxiv.org/abs/{arxiv_id}"
+                self.item["pdf_url"] = f"https://arxiv.org/pdf/{arxiv_id}"
+        elif self.span_depth and tag in {"a", "button"}:
+            self.parts.append(" ")
+        elif tag == "span":
+            if "tag" in classes and attrs.get("data-tooltip"):
+                self.item["categories"].append(attrs["data-tooltip"])
+            if self.span_depth:
+                self.span_depth += 1
+            elif "abstract-full" in classes or "abstract-short" in classes:
+                self.field = "abstract-full" if "abstract-full" in classes else "abstract-short"
+                self.parts = []
+                self.span_depth = 1
+
+    def handle_data(self, data):
+        if self.field:
+            self.parts.append(data)
+
+    def handle_endtag(self, tag):
+        if self.item is None:
+            return
+        if tag == "span" and self.span_depth:
+            self.span_depth -= 1
+            if not self.span_depth:
+                text = " ".join("".join(self.parts).split())
+                self.item[self.field] = re.sub(r"\s*[△▽]?\s*\b(?:Less|More)$", "", text).strip()
+                self.field = ""
+        elif tag == "p":
+            if self.field == "title":
+                self.item["title"] = " ".join("".join(self.parts).split())
+            elif self.field == "is-size-7":
+                submitted = re.search(r"\bSubmitted\b.*?\b(\d{4})\b", "".join(self.parts), re.DOTALL)
+                if submitted:
+                    self.item["year"] = submitted[1]
+            self.field = ""
+        elif tag == "li":
+            short = self.item.pop("abstract-short", "")
+            self.item["abstract"] = self.item.pop("abstract-full", "") or short
+            if self.item.get("url"):
+                self.items.append(self.item)
+            self.item = None
+            self.field = ""
+
+
+def _fetch_arxiv_abs_meta(arxiv_id: str, *, authorize=None) -> dict[str, str]:
+    fields = {
+        "citation_title": "title",
+        "citation_abstract": "abstract",
+        "citation_date": "year",
+        "citation_doi": "doi",
+    }
+    meta = {}
+
+    class CitationParser(HTMLParser):
+        def handle_starttag(self, tag, attrs):
+            if tag == "meta":
+                attrs = dict(attrs)
+                key = fields.get(attrs.get("name"))
+                if key and attrs.get("content"):
+                    value = " ".join(attrs["content"].split())
+                    meta[key] = value[:4] if key == "year" else value
+
+    data = _get(f"https://arxiv.org/abs/{arxiv_id}", authorize=authorize, headers=WEB_HEADERS)
+    parser = CitationParser()
+    parser.feed(data.decode("utf-8", "replace"))
+    parser.close()
+    return meta
+
+
+def arxiv_web(
+    query: str, limit: int = 6, base_url: str = ARXIV_WEB, *, fetch_missing_abs: bool = True, authorize=None
+) -> list[dict[str, Any]]:
+    for words in _arxiv_queries(query):
+        params = urllib.parse.urlencode({"query": " ".join(words), "searchtype": "all", "size": "50"})
+        data = _get(base_url + "?" + params, authorize=authorize, headers=WEB_HEADERS)
+        parser = _ArxivResults()
+        parser.feed(data.decode("utf-8", "replace"))
+        parser.close()
+        if parser.items:
+            break
+    else:
+        return []
+    items = parser.items[:limit]
+    for item in items:
+        if fetch_missing_abs and not item["abstract"]:
+            arxiv_id = item["url"].split("/abs/")[1]
+            try:
+                meta = _fetch_arxiv_abs_meta(arxiv_id, authorize=authorize)
+            except PermissionError:
+                raise
+            except (OSError, HTTPException):
+                continue
+            item.update({key: value for key, value in meta.items() if not item.get(key)})
+    return items
+
+
+def alphaxiv(
+    query: str,
+    limit: int = 6,
+    base_url: str = "https://api.alphaxiv.org/mcp/v1",
+    api_key_env: str = "ALPHAXIV_API_KEY",
+    tool: str = "full_text_papers_search",
+    *,
+    authorize=None,
+) -> list[dict[str, Any]]:
+    api_key = os.environ.get(api_key_env, "").strip()
+    if not api_key:
+        raise RuntimeError(f"alphaXiv API key missing in env {api_key_env}")
+    payload = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {"name": tool, "arguments": {"query": query, "limit": limit}},
+    }
+    request = urllib.request.Request(
+        base_url,
+        data=json.dumps(payload).encode(),
+        headers={
+            "Content-Type": "application/json",
+            "Accept": "application/json, text/event-stream",
+            "Authorization": f"Bearer {api_key}",
+            "User-Agent": WEB_HEADERS["User-Agent"],
+        },
+    )
+    (authorize or _authorize)("http_post")
+    try:
+        with _urlopen(request, timeout=30) as response:
+            body = response.read().decode("utf-8", "replace").strip()
+    except OSError as error:
+        _check_account(error)
+        raise
+
+    if body.startswith("{"):
+        message = json.loads(body)
+    else:
+        for line in body.splitlines():
+            if line.startswith("data:") and line[5:].lstrip().startswith("{"):
+                message = json.loads(line[5:])
+                if "result" in message or "error" in message:
+                    break
+        else:
+            raise ValueError("Missing alphaXiv MCP response")
+    result = message.get("result") or {}
+    if message.get("error") or result.get("isError"):
+        if account_failure(body=message):
+            raise SearchAccountError("alphaXiv account unavailable")
+        raise RuntimeError("alphaXiv MCP tool call failed")
+
+    def records(value):
+        if isinstance(value, dict):
+            value = value.get("papers") or value.get("results") or value.get("items")
+        return value if isinstance(value, list) else []
+
+    papers = records(result.get("structuredContent"))
+    if not papers:
+        for part in result.get("content") or []:
+            if isinstance(part, dict) and isinstance(part.get("text"), str):
+                try:
+                    papers.extend(records(json.loads(part["text"])))
+                except json.JSONDecodeError:
+                    continue
+    items = []
+    for paper in papers:
+        if len(items) >= limit:
+            break
+        if not isinstance(paper, dict) or not isinstance(paper.get("title"), str):
+            continue
+        arxiv_id = paper.get("arxiv_id")
+        items.append(
+            {
+                "source": "alphaxiv",
+                "title": paper["title"],
+                "abstract": str(paper.get("abstract") or paper.get("summary") or ""),
+                "year": str(paper.get("year") or paper.get("published") or "")[:4],
+                "url": paper.get("url") or (f"https://arxiv.org/abs/{arxiv_id}" if arxiv_id else ""),
+                "pdf_url": paper.get("pdf_url") or (f"https://arxiv.org/pdf/{arxiv_id}" if arxiv_id else ""),
             }
         )
     return items
@@ -173,7 +466,7 @@ def web(query: str, limit: int = 5, attempts: int = 3, *, authorize=None) -> lis
                 }
                 for r in results
             ]
-        except Exception as error:  # noqa: BLE001 - ddgs raises on blocked/empty pages; retry with backoff
+        except Exception as error:
             _check_account(error)
             if attempt == attempts - 1:
                 raise
@@ -208,6 +501,10 @@ def json_api(
     ]
 
 
+def _is_valid_pdf(data: bytes) -> bool:
+    return len(data) >= 100 and b"%PDF" in data[:1024] and b"startxref" in data and b"%%EOF" in data[-2048:]
+
+
 class Library:
     """Search, fetch and cache sources for one run."""
 
@@ -229,21 +526,28 @@ class Library:
 
     def engines(self) -> list[tuple[str, bool, Any]]:
         """(name, is_web, search function) for every enabled engine in the source registry."""
-        builtin, found = {"arxiv": arxiv, "openalex": openalex, "crossref": crossref, "web": web}, []
+        builtin = {
+            "arxiv": arxiv,
+            "arxiv_web": arxiv_web,
+            "alphaxiv": alphaxiv,
+            "openalex": openalex,
+            "crossref": crossref,
+            "web": web,
+        }
+        found = []
         for name, spec in self.sources["engines"].items():
             spec = spec or {}
-            if spec.get("enabled", True) is False:
-                continue
             kind = spec.get("kind", name)
-            fn = (
-                functools.partial(
+            if not spec.get("enabled", kind != "alphaxiv"):
+                continue
+            if kind == "json":
+                fn = functools.partial(
                     json_api, url=spec["url"], items=spec.get("items", ""), fields=spec["fields"], source=name
                 )
-                if kind == "json"
-                else functools.partial(
-                    builtin[kind], **({"base_url": spec["base_url"]} if spec.get("base_url") else {})
-                )
-            )
+            else:
+                options = {"arxiv": ("mode",), "alphaxiv": ("api_key_env", "tool")}.get(kind, ())
+                kwargs = {key: spec[key] for key in ("base_url", *options) if spec.get(key)}
+                fn = functools.partial(builtin[kind], **kwargs)
             found.append((name, kind == "web", functools.partial(fn, authorize=self.authorize)))
         return found
 
@@ -343,9 +647,12 @@ class Library:
         try:
             item["pdf_url"] = item.get("pdf_url") or self.fulltext_url(item)
             if item.get("pdf_url"):
+                headers = WEB_HEADERS if "arxiv.org" in item["pdf_url"] else HEADERS
+                data = _get(item["pdf_url"], timeout=60, authorize=self.authorize, headers=headers)
+                if not _is_valid_pdf(data):
+                    raise ValueError(f"invalid PDF response ({len(data)} bytes)")
                 import fitz  # PyMuPDF
 
-                data = _get(item["pdf_url"], timeout=60, authorize=self.authorize)
                 with fitz.open(stream=data, filetype="pdf") as doc:
                     text = "\n".join(page.get_text() for page in doc)
             elif item.get("source") == "web" and url:
@@ -377,7 +684,7 @@ class Library:
             if doi and doi.group(0).lower().startswith(rule["doi_prefix"].lower()):
                 request = urllib.request.Request(rule["resolve"].format(doi=doi.group(0)), headers=HEADERS)
                 self.authorize('fulltext_resolve')
-                with urllib.request.urlopen(request, timeout=30) as response:
+                with _urlopen(request, timeout=30) as response:
                     found = re.search(rule["match"], response.url)
                 if found:
                     return rule["pdf_url"].format(*found.groups(), doi=doi.group(0))

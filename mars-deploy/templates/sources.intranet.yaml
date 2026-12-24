@@ -3,7 +3,11 @@
 # 代理不写在这里，写在 local/mars.env：HTTPS_PROXY / HTTP_PROXY（公网 API）、NO_PROXY（内网地址、127.0.0.1、
 # localhost、模型网关，必须写全，否则模型请求也会走代理）、DDGS_PROXY（网页搜索）。
 engines:
-  arxiv:    {enabled: true}           # 经代理访问；内网有镜像时加 base_url: https://<镜像>/api/query
+  # export.arxiv.org 未加入代理白名单时用 web 直接检索 arxiv.org。
+  # auto 先访问 API，网络或 HTTP 错误时切换到网页。api 仅使用 API，可配置 base_url 指向镜像。
+  arxiv:    {enabled: true, mode: web}
+  # 在 local/mars.env 配置 ALPHAXIV_API_KEY 后，可取消注释并将 enabled 改为 true。
+  # alphaxiv: {enabled: false, api_key_env: ALPHAXIV_API_KEY}
   openalex: {enabled: true}           # base_url 默认 https://api.openalex.org/works
   crossref: {enabled: true}           # 能检索到 IEEE 论文的 DOI，全文由下面的 fulltext 规则从 IEEE 取
   web:      {enabled: false}          # 网页搜索靠抓取搜索引擎页面，经公司代理通常不稳定；确实需要时再打开

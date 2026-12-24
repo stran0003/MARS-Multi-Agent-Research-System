@@ -47,7 +47,9 @@ def environment() -> tuple[dict[str, str], dict]:
     paths = json.loads(paths_file.read_text(encoding="utf-8"))
     env = dict(os.environ)
     for key, value in read_env(LOCAL / "mars.env").items():
-        env.setdefault(key, value)
+        env[key] = value
+        if key.upper() in {"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY"}:
+            env[key.upper()] = env[key.lower()] = value
     core = CODE / "mars-core"
     cache = Path(paths.get("tiktoken_cache") or CODE.parent / "runtime/tiktoken-cache")
     if cache.is_dir():
@@ -95,8 +97,8 @@ def environment() -> tuple[dict[str, str], dict]:
     extra = [str(Path(paths["node"]).parent)] + ([paths["git_cmd_dir"]] if paths.get("git_cmd_dir") else [])
     env["PATH"] = os.pathsep.join(extra + [env.get("PATH", "")])
     if any(env.get(k) for k in ("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy")):
-        hosts = [h for h in env.get("NO_PROXY", env.get("no_proxy", "")).split(",") if h.strip()]
-        env["NO_PROXY"] = env["no_proxy"] = ",".join(dict.fromkeys(hosts + ["127.0.0.1", "localhost"]))
+        hosts = [h.strip() for k in ("NO_PROXY", "no_proxy") for h in env.get(k, "").split(",") if h.strip()]
+        env["NO_PROXY"] = env["no_proxy"] = ",".join(dict.fromkeys(hosts + ["127.0.0.1", "localhost", "::1"]))
     return env, paths
 
 

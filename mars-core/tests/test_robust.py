@@ -602,3 +602,41 @@ def test_tool_evaluate_does_not_deadlock_on_single_evaluation_slot(memory_run, m
     monkeypatch.setattr('mars.run.Run.open', lambda *a, **k: _FakeRun())
     res = api.evaluate(str(run.kernel.base), 'dev', 1, 1, project_root=root)
     assert res['ok'] is True
+
+
+def test_evaluation_slot_detects_nested_self_deadlock_and_static_lock_audit(tmp_path):
+    import ast
+    from pathlib import Path
+
+    with jobs.evaluation_slot(tmp_path, 1):
+        with pytest.raises(RuntimeError, match='自死锁'):
+            with jobs.evaluation_slot(tmp_path, 1):
+                pass
+
+    mars_dir = Path(__file__).resolve().parents[1] / 'mars'
+    forbidden_in_slot = {'evaluate_step', 'submit', 'Popen', 'run'}
+    violations = []
+    for path in sorted(mars_dir.glob('*.py')):
+        tree = ast.parse(path.read_text(encoding='utf-8'))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.With):
+                continue
+            has_slot = any(
+                isinstance(item.context_expr, ast.Call)
+                and (
+                    (isinstance(item.context_expr.func, ast.Name) and item.context_expr.func.id == 'evaluation_slot')
+                    or (
+                        isinstance(item.context_expr.func, ast.Attribute)
+                        and item.context_expr.func.attr == 'evaluation_slot'
+                    )
+                )
+                for item in node.items
+            )
+            if not has_slot:
+                continue
+            for sub in ast.walk(ast.Module(body=node.body, type_ignores=[])):
+                if isinstance(sub, ast.Call):
+                    name = sub.func.id if isinstance(sub.func, ast.Name) else sub.func.attr if isinstance(sub.func, ast.Attribute) else ''
+                    if name in forbidden_in_slot:
+                        violations.append(f'{path.name}:{sub.lineno} calls {name} inside evaluation_slot')
+    assert not violations, violations

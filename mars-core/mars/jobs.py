@@ -561,19 +561,32 @@ def evaluation_slot(project_root: str | Path, limit: int) -> Iterator[None]:
     """Share the declared evaluation capacity across detached workers and their threads."""
     root = Scope(Path(project_root)).path("workspace/job-slots")
     root.mkdir(parents=True, exist_ok=True)
+    slots = [str((root / f"{index}.lock").resolve()) for index in range(max(1, limit))]
+    held_raw = os.environ.get("MARS_HELD_EVAL_SLOTS", "")
+    held = {item for item in held_raw.split(os.pathsep) if item}
+    if all(slot in held for slot in slots):
+        raise RuntimeError(
+            f"检测到评测槽位自死锁：当前进程或父进程已持有全部 {len(slots)} 个槽位，禁止在持锁状态下嵌套发起子评测。"
+        )
     while True:
         if cancelled.is_set():
             raise Stopped()
-        for index in range(max(1, limit)):
-            handle = (root / f"{index}.lock").open("a+", encoding="utf-8")
+        for slot in slots:
+            handle = Path(slot).open("a+", encoding="utf-8")
             try:
                 osutil.lock(handle)
             except BlockingIOError:
                 handle.close()
                 continue
+            previous = os.environ.get("MARS_HELD_EVAL_SLOTS")
+            os.environ["MARS_HELD_EVAL_SLOTS"] = os.pathsep.join([*held, slot])
             try:
                 yield
             finally:
+                if previous is None:
+                    os.environ.pop("MARS_HELD_EVAL_SLOTS", None)
+                else:
+                    os.environ["MARS_HELD_EVAL_SLOTS"] = previous
                 handle.close()
             return
         time.sleep(0.1)

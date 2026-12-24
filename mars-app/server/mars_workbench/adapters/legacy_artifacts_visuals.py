@@ -37,6 +37,13 @@ def read_curves(reader, location):
     path = Path(location)
     if not path.is_absolute():
         path = (project.root if path.parts[:1] == ("workspace",) else reader.root) / path
+    elif not path.is_relative_to(reader.root) and not path.is_relative_to(project.root / "workspace" / "bindings"):
+        # Relocate historical evaluation outputs copied from another machine/folder.
+        parts = [p for p in location.replace("\\", "/").split("/") if p]
+        for i in range(len(parts) - 3):
+            if parts[i : i + 2] == ["workspace", "bindings"] and parts[i + 3] == "evals" and ".." not in parts[i:]:
+                path = project.root.joinpath(*parts[i:])
+                break
     if path.is_relative_to(reader.root):
         store = reader
     elif path.is_relative_to(project.root / "workspace" / "bindings") and path.relative_to(project.root).parts[3:4] == (

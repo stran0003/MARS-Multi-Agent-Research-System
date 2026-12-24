@@ -122,3 +122,13 @@ class Stack(nn.Module):
     assert len(layers) == 1
     assert layers[0]["details"]["total_taps"] == 10
     assert layers[0]["visual_kind"] == "fir_taps"
+
+
+def test_relocated_project_evals_curve_rebases_cleanly(tmp_path):
+    project = tmp_path / "intranet_copy"
+    root = create_run(project)
+    eval_dir = project / "workspace/bindings/abcdef12/evals/cand-1/ddev-n10-s1"
+    training(eval_dir / "data", "epoch,loss\n1,3.5\n2,1.25")
+    foreign = r"D:\other_pc\old_folder\workspace\bindings\abcdef12\evals\cand-1\ddev-n10-s1"
+    assert read_curves(Reader(root), foreign) == {"loss": [[1, 3.5], [2, 1.25]]}
+    assert not read_curves(Reader(root), r"D:\other_pc\workspace\bindings\abcdef12\evals\..\secret")

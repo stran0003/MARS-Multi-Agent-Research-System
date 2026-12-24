@@ -1372,31 +1372,30 @@ def evaluate(
     kernel = _kernel(project_root, environment, workdir)
     if baseline:
         kernel.ensure_base()
-    with jobs.evaluation_slot(kernel.scope.root, int(kernel.cfg["evaluate"]["max_parallel"])):
-        checks = kernel.checks(workdir, 'measure') if details and not baseline else None
-        request = EvalJob(
-            workdir,
-            dataset,
-            steps,
-            seed,
-            baseline=baseline,
-            overrides=overrides,
-            checks=checks,
-            label={'source': source, 'task_id': task_id, 'stage': stage},
-        )
-        directory = jobs.current_directory()
-        parent = (
-            jobs.status(directory.name, project_root=kernel.scope.root)['params'].get('research_run')
-            if directory
-            else None
-        )
-        if parent:
-            from mars.run import Run
+    directory = jobs.current_directory()
+    parent = (
+        jobs.status(directory.name, project_root=kernel.scope.root)['params'].get('research_run')
+        if directory
+        else None
+    )
+    checks = kernel.checks(workdir, 'measure') if details and not baseline else None
+    request = EvalJob(
+        workdir,
+        dataset,
+        steps,
+        seed,
+        baseline=baseline,
+        overrides=overrides,
+        checks=checks,
+        label={'source': source, 'task_id': task_id, 'stage': stage},
+    )
+    if parent:
+        from mars.run import Run
 
-            result = Run.open(kernel.scope.run(parent), project_root=kernel.scope.root).budget.evaluate(request)
-        else:
-            result = kernel.evaluate(request)
-    return result
+        # Child --evaluate worker acquires evaluation_slot itself; holding it here deadlocks when max_parallel == 1.
+        return Run.open(kernel.scope.run(parent), project_root=kernel.scope.root).budget.evaluate(request)
+    with jobs.evaluation_slot(kernel.scope.root, int(kernel.cfg["evaluate"]["max_parallel"])):
+        return kernel.evaluate(request)
 
 
 def experiments(

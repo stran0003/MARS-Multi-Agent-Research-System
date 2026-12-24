@@ -888,7 +888,7 @@ class Evolver:
                     jobs._model_state(token, state["state"])
                     model_waiting = waiting
                 self.ledger.check(include_evaluations=False)
-                jobs.cancelled.wait(0.1)
+                jobs.cancelled.wait(1.0)
         finally:
             jobs._model_state(token, "running")
             if jobs.status(identity, project_root=root)["state"] != "completed":

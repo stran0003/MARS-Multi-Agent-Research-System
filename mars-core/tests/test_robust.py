@@ -577,3 +577,28 @@ def test_optional_draft_failure_keeps_a_multiline_original_query(memory_run, mon
         run, 'strong', [{'role': 'user', 'content': 'Original task'}], Answer, tag='proposal', query=query, draft=True
     )
     assert result.reply == 'preserved'
+
+
+def test_tool_evaluate_does_not_deadlock_on_single_evaluation_slot(memory_run, monkeypatch):
+    from mars import api, osutil
+
+    run, _ = memory_run
+    root = run.kernel.scope.root
+    run.kernel.ensure_base()
+    job_id = jobs.submit('tool', {'name': 'evaluate', 'research_run': run.run_dir.name}, project_root=root, launch=False)
+    monkeypatch.setenv('MARS_JOB_DIR', str(jobs.directory(job_id, root)))
+
+    class _FakeRun:
+        class budget:
+            @staticmethod
+            def evaluate(req):
+                slot = root / 'workspace/job-slots/0.lock'
+                if slot.exists():
+                    with slot.open('a+', encoding='utf-8') as handle:
+                        osutil.lock(handle, blocking=False)
+                        osutil.unlock(handle)
+                return {'ok': True, 'dataset': req.dataset, 'steps': req.steps}
+
+    monkeypatch.setattr('mars.run.Run.open', lambda *a, **k: _FakeRun())
+    res = api.evaluate(str(run.kernel.base), 'dev', 1, 1, project_root=root)
+    assert res['ok'] is True

@@ -464,6 +464,8 @@ def inspect(project_root: str | Path, *, metadata_only=False) -> tuple[dict[str,
         from mars_memory.components import validate_settings
 
         validate_settings(spec.get('memory', {}))
+        if spec.get('external_docs') is not None:
+            external_docs_settings(None, spec)
         from mars.blocks import validate as validate_blocks
 
         validate_blocks(spec.get('blocks', []))
@@ -1124,6 +1126,7 @@ CONTRACT_FIELDS = frozenset(
         'memory',
         'execution',
         'external_research',
+        'external_docs',
         'external_papers',
         'task_type',
         'strategy',
@@ -1136,6 +1139,19 @@ CONTRACT_FIELDS = frozenset(
         'director_authority',
     )
 )
+
+
+def external_docs_settings(contract: dict | None, project: dict | None = None) -> dict[str, bool]:
+    enabled = dict.fromkeys(('context_sources', 'domain', 'implement'), True)
+    for source in (project, contract):
+        value = (source or {}).get('external_docs', True)
+        if isinstance(value, bool):
+            value = dict.fromkeys(enabled, value)
+        if not isinstance(value, dict) or any(k not in enabled or type(v) is not bool for k, v in value.items()):
+            raise ValueError('external_docs 必须是布尔值或包含 context_sources/domain/implement 布尔开关的映射')
+        for key, flag in value.items():
+            enabled[key] = enabled[key] and flag
+    return enabled
 
 
 def research_settings(contract: dict, project: dict) -> dict:
@@ -1169,6 +1185,7 @@ def research_settings(contract: dict, project: dict) -> dict:
     return {
         **preapproval_coding(contract),
         'gate_config': gate_config(contract),
+        'external_docs': external_docs_settings(contract, project),
         'external_research': project.get('external_research', True)
         and contract.get('external_research', True)
         and (papers != 0 if papers is not None else sources > 0),

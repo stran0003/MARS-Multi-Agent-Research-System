@@ -17,7 +17,7 @@ from pydantic import BaseModel
 
 from mars.knowledge import KnowledgeBase
 from mars.llm import LLM
-from mars.project import ExecutionContext, Scope, digest, prepare_run, rebase
+from mars.project import ExecutionContext, Scope, digest, external_docs_settings, prepare_run, rebase
 from mars.workspace import Workspace
 
 PROMPTS = Path(__file__).resolve().parents[1] / 'prompts'
@@ -155,11 +155,25 @@ class Run:
             Workspace(context),
         )
 
+    @property
+    def external_docs(self) -> dict[str, bool]:
+        from mars.materials import declaration
+
+        return external_docs_settings(self.contract, declaration(self.kernel.scope.root))
+
+    def prompt_text(self, key: str, default: str) -> str:
+        settings = self.external_docs
+        if key in ('domain', 'decide') and not settings['domain']:
+            return '（本次研究已显式关闭外部领域说明文档，请仅依据基线代码与研究约定）'
+        if key == 'implement' and not settings['implement']:
+            return '（本次研究已显式关闭外部编码规则文档，请仅依据硬约束与预检脚本）'
+        return self.kernel.cfg['prompts'].get(key) or default
+
     def refresh_kb(self) -> None:
         from mars.insights import refresh_conditions
 
         refresh_conditions(self.kernel.context)
-        self.kb = KnowledgeBase(self.kernel.knowledge_files())
+        self.kb = KnowledgeBase(self.kernel.knowledge_files(include_documents=self.external_docs['context_sources']))
         sources = {
             str(self.kernel.workspace / 'knowledge' / (digest(doc)[:12] + '.md')): doc['source']
             for doc in self.kernel.context.binding['documents']

@@ -86,6 +86,19 @@ def evidence_table(run, round_, proposal, *, quota=1500, required=False):
 def baseline_facts(run: Run) -> dict[str, Any]:
     """Measured facts about the bound baseline: the project's measure-time checks and cached baseline evaluations."""
     facts: dict[str, Any] = {"checks": run.kernel.baseline_facts()}
+    if seeds := run.kernel.cfg.get('seeds'):
+        facts['sampleable_seeds'] = []
+        for seed in seeds:
+            item = {'name': seed['name'], 'target': seed['target'], 'summary': seed.get('summary', '')}
+            path = f"step2/SEED_{seed['name']}/i1/record.json"
+            if run.has(path):
+                evidence = run.load(path).get('evidence', {})
+                item['seed_evidence'] = {
+                    'checks': evidence.get('checks', {}),
+                    'screen_passed': evidence.get('screen_passed'),
+                    'screen': {name: row.get('metrics') for name, row in evidence.get('screen', {}).items()},
+                }
+            facts['sampleable_seeds'].append(item)
     local = {}
     for result in run.kernel.evals.glob("baseline-*/d*/mars_result.json"):
         item = json.loads(result.read_text(encoding="utf-8"))
@@ -114,7 +127,7 @@ def _common_context(run: Run) -> dict[str, Any]:
     return {
         "contract": "见上下文条目 contract。",
         "baseline_code": "见上下文中的项目关键文件条目。",
-        "domain": cfg["prompts"].get("domain") or "（项目未提供领域说明，请依据基线代码、背景资料与研究约定理解问题）",
+        "domain": run.prompt_text("domain", "（项目未提供领域说明，请依据基线代码、背景资料与研究约定理解问题）"),
         "metrics": run.kernel.metrics,
         "lessons": json.dumps({'block_ledger': block_rows}, ensure_ascii=False) if block_rows else '见上下文记忆条目。',
         "baseline_facts": baseline_readings(run, baseline_facts(run)),
@@ -154,10 +167,12 @@ def analyze(run: Run, round_: int, feedback: str = "") -> ProblemAnalysis:
     queries = [
         contract.get("objective", ""),
         *contract.get("constraints", []),
-        "实验 结论 失败 原因 归因",
         "结果 对比 基线",
     ]
     excerpts = _kb_excerpts(run, queries, limit=18)
+    material_ids = {entry["id"] for entry in excerpts}
+    if run.kernel.cfg.get("seeds"):
+        material_ids.update(c["id"] for c in run.kb.chunks if c["kind"] == "baseline_code")
     run.save(f"{_dir(round_)}/analysis_kb_context.json", excerpts)
     prompt = render("analyze", **_common_context(run), kb_excerpts=excerpts, feedback=feedback or "（第一轮，无）")
     if not external:
@@ -173,7 +188,8 @@ def analyze(run: Run, round_: int, feedback: str = "") -> ProblemAnalysis:
             tag="step1.analyze",
             round_=round_,
             query=goal(run),
-            project_material_ids={entry["id"] for entry in excerpts},
+            memory_options=None if (contract.get('memory') or {}).get('seed_analysis') is True else {'quota': 0},
+            project_material_ids=material_ids,
         ),
         lambda: ProblemAnalysis.model_validate(
             {

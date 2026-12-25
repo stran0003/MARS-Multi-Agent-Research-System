@@ -77,7 +77,7 @@ def description(run, route, task):
     return {'passed': True, 'method': 'word_overlap'}
 
 
-def consistency(run, workdir, task, implementation, checks):
+def consistency(run, workdir, task, implementation, checks, *, parent_ref: str = 'mars/base'):
     mismatches = []
     if any(result.get('ok') is False for result in checks.values()):
         return {'passed': False, 'method': 'project_checks', 'checks': checks}
@@ -113,12 +113,21 @@ def consistency(run, workdir, task, implementation, checks):
             'mismatches': problems,
             'reason': '请核对实际评测入口。如果通过代码默认值或运行参数启用，修正文件赋值声明并验证实际启用的路径。',
         }
+    diff_base = parent_ref or 'mars/base'
+    if diff_base != 'mars/base':
+        try:
+            git(workdir, 'rev-parse', '--verify', f'{diff_base}^{{commit}}')
+        except RuntimeError:
+            diff_base = 'mars/base'
     return fast_check(
         run,
         'step2.pretrain.consistency',
         {
             'question': (
                 '检查代码是否实质实现了所述核心架构改动且不违反硬约束（严禁回退为未改动基线或空壳分支）。'
+                'diff 是相对于当前父版本 parent_ref 的代码改动。当 parent_ref 为种子基线 SEED_* 或前代候选分支时，'
+                '父版本本身可能与默认 mars/base 拓扑完全不同。必须以 parent_ref 与 change 规格为准核验实质架构改动，'
+                '严禁因未包含默认基线的特定层结构而误判为回退。'
                 '若有条件分支，核对本次评测入口的实参和默认值，说明实际执行哪一支。'
                 '对于已通过 build 项目检查的候选，允许资源估算偏差（实测 MAC/参数量与提案预估值略有出入时交由后续训练评测与门禁判定）、'
                 '合理数值初始化（如极小非零初值）或省略非核心诊断脚本，仅在核心结构缺失、硬约束违规或实际走了回退分支时判不通过。'
@@ -126,7 +135,8 @@ def consistency(run, workdir, task, implementation, checks):
             ),
             'change': task,
             'checks': checks,
-            'diff': git(workdir, 'diff', 'mars/base', 'HEAD'),
+            'parent_ref': diff_base,
+            'diff': git(workdir, 'diff', diff_base, 'HEAD'),
         },
         {
             'passed': bool(claims) and all(result.get('ok', True) for result in checks.values()),

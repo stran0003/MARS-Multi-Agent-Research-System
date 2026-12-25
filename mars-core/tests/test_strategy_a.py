@@ -394,7 +394,11 @@ def test_code_repair_keeps_prior_candidate_and_original_comparison_parent(config
         return {'ok': True, 'turns': []}
 
     monkeypatch.setattr(evolver, '_implement', implement)
-    monkeypatch.setattr(pretrain, 'consistency', lambda *args: {'passed': len(files) == 2})
+    def review(*args, parent_ref):
+        assert parent_ref == original_parent
+        return {'passed': len(files) == 2}
+
+    monkeypatch.setattr(pretrain, 'consistency', review)
     prepared = evolver.prepare(route, 'i1', 'incremental')
     first = run.load('step2/F1/i1/pretrain.json')['attempts'][0]
     assert first['repair_from'] == git(Path(prepared['workdir']), 'rev-parse', 'HEAD^')
@@ -460,7 +464,8 @@ def test_pretrain_reviews_route_corrections_and_repairs_inherit_them(configured,
     assert evolver._pending_notes({'id': route['id'] + '-repair1'})['pending'][-1]['text'] == note
     seen = []
 
-    def review(run, workdir, task, implementation, checks):
+    def review(run, workdir, task, implementation, checks, *, parent_ref):
+        assert parent_ref == route['parent']
         seen.extend(task['researcher_updates'])
         return {'passed': True}
 

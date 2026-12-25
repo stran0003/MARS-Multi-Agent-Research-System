@@ -41,7 +41,7 @@ test('drawer captures a drag across the frame, clamps, restores and resets its o
   expect(localValues).toEqual({});
 });
 
-test('study review and submission share numeric limits and both switches', async () => {
+test('study review and submission share numeric limits and document switches', async () => {
   const request = vi.fn(async () => ({data: {run_id: 'created'}}));
   const { ToolPanel } = harness({realReact: true, api: {projects: async () => ({projects: []})}, workbenchApi: {projectPath: () => '/p', request}}).load('workbench/ToolPanel.tsx');
   await mount(<ToolPanel tool="start" pid="p" t={t} open={vi.fn()} />);
@@ -73,6 +73,7 @@ test('study review and submission share numeric limits and both switches', async
       screen: {steps: 10, seeds: [20260903, 20260904], margin_floor: 0},
       verify: {steps: 11, seed: 20260903, seeds: [20260903]},
     },
+    external_docs: {context_sources: false, domain: false, implement: false},
     external_research: false, strategy: {continuous_evolution: false, defer_holdout: true},
   });
 });

@@ -59,12 +59,12 @@ def _diff(reader: Reader, folder: Path, node: dict) -> list[dict]:
     return preview
 
 
-def _candidate_id(record: dict) -> str:
+def candidate_id(record: dict) -> str:
     value = text(record.get("branch")) or text(record.get("candidate_id")) or text(record.get("id"))
     return value.removeprefix("cand/")
 
 
-def _parents(record: dict) -> list[str]:
+def parent_ids(record: dict) -> list[str]:
     declared = record.get("parents")
     if isinstance(declared, list):
         parents = [text(item) or text(obj(item).get("id")) for item in declared]
@@ -135,7 +135,7 @@ def _attempts(reader: Reader, folder: Path | None, record: dict) -> list[dict]:
     if precheck.get("repairs", len(attempts)) != len(attempts):
         reader.warnings.append("Incomplete precheck history")
         return []
-    base, _, count = _candidate_id(record).rpartition("-repair")
+    base, _, count = candidate_id(record).rpartition("-repair")
     result = []
     for index, attempt in enumerate(attempts):
         rejected = text(attempt.get("repair_from"))
@@ -159,7 +159,7 @@ def _attempts(reader: Reader, folder: Path | None, record: dict) -> list[dict]:
     return result
 
 
-def _records(reader: Reader, routes: dict):
+def evolution_records(reader: Reader, routes: dict):
     """Prefer the durable iteration record. A route snapshot can fill missing history."""
     found = {}
     for folder in reader.dirs("step2", r"[\w.-]+"):
@@ -175,7 +175,7 @@ def _records(reader: Reader, routes: dict):
             number = record.get("iteration")
             if type(number) is int and number >= 0:
                 key = (family, number)
-                if key in found and _candidate_id(record) and _candidate_id(record) != _candidate_id(found[key][0]):
+                if key in found and candidate_id(record) and candidate_id(record) != candidate_id(found[key][0]):
                     reader.warnings.append("Route snapshot disagrees with submitted candidate")
                 found.setdefault(key, (record, None))
     for (family, number), (record, folder) in sorted(found.items()):
@@ -213,8 +213,8 @@ def evolution(reader: Reader, ref: RunRef, proposals: list[dict]) -> EvolutionGr
     nodes = {}
     edges = []
     parents = {}
-    for family, number, record, folder in _records(reader, routes):
-        cid = _candidate_id(record) or f"{family}-i{number}"
+    for family, number, record, folder in evolution_records(reader, routes):
+        cid = candidate_id(record) or f"{family}-i{number}"
         if cid in nodes:
             reader.warnings.append(f"Duplicate candidate: {cid}")
             continue
@@ -240,7 +240,7 @@ def evolution(reader: Reader, ref: RunRef, proposals: list[dict]) -> EvolutionGr
         reused = record.get("status") == "duplicate" or record.get("duplicate_of") or record.get("reused_candidate")
         nodes[cid] = node
         parents[cid] = node["parents"]
-        for source in _parents(record):
+        for source in parent_ids(record):
             if _would_cycle(parents, source, cid):
                 reader.warnings.append("Skipped cyclic parent reference")
                 continue

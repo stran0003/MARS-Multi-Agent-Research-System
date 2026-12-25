@@ -6,7 +6,7 @@ from pathlib import Path
 
 from ..domain.evolution_model import architecture, inspect_model
 from ..domain.models import NotFound
-from .legacy_artifacts_evolution import _candidate_id, _parents, _records, route_snapshot
+from .legacy_artifacts_evolution import candidate_id, evolution_records, parent_ids, route_snapshot
 from .legacy_artifacts_git import python_sources
 from .legacy_artifacts_io import Reader, finite_number, obj, rows, text
 
@@ -121,8 +121,8 @@ def _diagram(reader, record, reference, baseline_only):
 def visuals(reader: Reader, node_id: str):
     _, routes = route_snapshot(reader)
     records = {}
-    for family, number, record, folder in _records(reader, routes):
-        cid = _candidate_id(record) or f"{family}-i{number}"
+    for family, number, record, folder in evolution_records(reader, routes):
+        cid = candidate_id(record) or f"{family}-i{number}"
         if folder and not record.get("evidence"):
             record["evidence"] = obj(reader.load(folder / "measurement.json"))
         if folder and "verify" not in obj(record.get("evidence")) and reader.permitted(folder / "acceptance.json"):
@@ -134,7 +134,7 @@ def visuals(reader: Reader, node_id: str):
         kind = "candidate"
         selected = [node_id if node_id in records else short_ids[node_id]]
     elif node_id == "baseline" or (
-        node_id.startswith("baseline:") and any(node_id in _parents(r) for _, _, r in records.values())
+        node_id.startswith("baseline:") and any(node_id in parent_ids(r) for _, _, r in records.values())
     ):
         kind = "baseline"
         selected = []
@@ -201,7 +201,7 @@ def visuals(reader: Reader, node_id: str):
         records[focus][2]
         if focus
         else next(
-            (r for _, _, r in records.values() if node_id in _parents(r)), next((r for _, _, r in records.values()), {})
+            (r for _, _, r in records.values() if node_id in parent_ids(r)), next((r for _, _, r in records.values()), {})
         )
     )
     return {

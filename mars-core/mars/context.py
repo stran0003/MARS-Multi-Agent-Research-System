@@ -18,8 +18,9 @@ from typing import Any
 from pydantic import BaseModel, field_validator
 
 from mars.knowledge import KnowledgeBase
+from mars.materials import declaration
 from mars.model_errors import ModelConfigurationError
-from mars.project import digest
+from mars.project import digest, external_docs_settings
 from mars.store import Store, records
 
 FIXED = ("contract", "frontier", "parent_card", "user_note", "gate_feedback")
@@ -855,6 +856,10 @@ def prepare_call(
             replace(e, full=e.card, precision='card') if e.kind == 'memory_library_card' and e.card else e
             for e in library_entries
         ]
+    include_documents = run is None or external_docs_settings(run.contract, declaration(root))['context_sources']
+    if not include_documents:
+        code_sources = {str(path) for path, _ in run.kernel.knowledge_files(include_documents=False)}
+        entries = [e for e in entries if e.kind != 'project_material' or e.source in code_sources]
     original_entries = entries
     entries = [*entries, *library_entries]
 
@@ -873,7 +878,7 @@ def prepare_call(
         entries.extend(panels)
         original_entries.extend(panels)
         reserve = _call_reserve(messages, params)
-    if not coding and llm.profile(role).get('supports_images'):
+    if include_documents and not coding and llm.profile(role).get('supports_images'):
         from mars.materials import image_messages
 
         images = image_messages(root, limit=max(0, (budget - reserve - minimum) // 8192), query=query)

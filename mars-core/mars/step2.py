@@ -327,7 +327,7 @@ class Evolver:
             targets=self.targets,
             editable=cfg["editable_files"],
             config_keys=cfg["editable_config_keys"],
-            domain_rules=cfg["prompts"].get("implement") or "（项目未提供编码规则）",
+            domain_rules=self.run.prompt_text("implement", "（项目未提供编码规则）"),
             workdir=str(workdir.resolve()),
             pack_dir=str(self.kernel.pack.resolve()),
             allowed_roots=", ".join(str(r) for r in [workdir.resolve(), self.kernel.pack.resolve()]),
@@ -1377,6 +1377,24 @@ class Evolver:
             + '\n'
             + json.dumps(proposal_ref, ensure_ascii=False)
         )
+        parent_ref = route.get('parent') or 'mars/base'
+        if parent_ref != 'mars/base':
+            prompt += (
+                f'\n# 当前抽中父版本源码与拓扑说明\n当前进化分支抽中的父版本为 {parent_ref}（非默认 mars/base）。'
+                '若方案核心机制可迁移至该父版本，必须基于该父版本的实际代码拓扑设计演进改动，'
+                '严禁强行套用该父版本中不存在的默认基线层编号或要求退回默认基线。\n'
+            )
+            remaining = 20_000
+            paths = git(self.kernel.base, 'ls-tree', '-r', '-z', '--name-only', parent_ref)
+            for rel in paths.split('\0'):
+                if not rel or not self.kernel.editable(rel):
+                    continue
+                source = git(self.kernel.base, 'show', f'{parent_ref}:{rel}')
+                excerpt = f'\n## {rel}\n{source}\n'[:remaining]
+                prompt += excerpt
+                remaining -= len(excerpt)
+                if not remaining:
+                    break
         if last.get('evidence'):
             prompt += '\n# 父版本读数要求（完整字段）\n' + json.dumps(self._readings(last), ensure_ascii=False)
         block_mode = bool(declarations(self.run))
@@ -1434,6 +1452,7 @@ class Evolver:
                 raise ValueError('小测候选提交已改变')
             self.run.save(ready, saved)
             return saved
+        parent_ref = route.get('parent') or 'mars/base'
         task_path = prefix + '/task.json'
         task = self.run.load(task_path) if self.run.has(task_path) else self._task(route)
         from mars.blocks import normalize as normalize_blocks
@@ -1460,10 +1479,12 @@ class Evolver:
                         [
                             {
                                 'role': 'user',
-                                'content': '修复训练前检查失败。保留研究约定，本次不计轮次。\n'
+                                'content': '修复训练前检查失败。保留研究约定，本次不计轮次。'
+                                '基于当前父版本 parent_branch 修复，不得要求退回另一基线拓扑。\n'
                                 + json.dumps(
                                     {
                                         **pending,
+                                        'parent_branch': parent_ref,
                                         'registered_checks': list(self.kernel.cfg['checks']),
                                         'researcher_updates': self._pending_notes(route)['pending'],
                                     },
@@ -1512,7 +1533,7 @@ class Evolver:
                 prepared = None
             else:
                 started = time.monotonic()
-                parent = route['parent']
+                parent = parent_ref
                 prior = journal['attempts'][-1] if index else {}
                 if prior.get('repair_from'):
                     parent = 'cand/' + prior['candidate']
@@ -1571,7 +1592,9 @@ class Evolver:
                     if updates:
                         task = {**task, 'researcher_updates': updates}
                         prepared['task'] = task
-                    report['consistency'] = pretrain.consistency(self.run, workdir, task, implementation, checks)
+                    report['consistency'] = pretrain.consistency(
+                        self.run, workdir, task, implementation, checks, parent_ref=parent_ref
+                    )
                     if report['consistency']['passed']:
                         signature = pretrain.code_signature(self.run, workdir, task)
                         prepared['code_signature'] = signature
@@ -2061,7 +2084,6 @@ class Evolver:
         context = self._pending_notes(route)
         pending_notes = context["pending"]
         remaining = self._remaining(record["iteration"])
-        cfg = self.kernel.cfg
         from mars.diagnostics import catalog
 
         diagnostics = catalog(self.run)
@@ -2108,8 +2130,8 @@ class Evolver:
             constraints=self.run.contract.get("constraints", []),
             metrics=self.metrics,
             diagnostics=diagnostics,
-            domain=cfg["prompts"].get("domain") or "（项目未提供领域说明）",
-            domain_decide=cfg["prompts"].get("decide") or "（项目未提供证据说明）",
+            domain=self.run.prompt_text("domain", "（项目未提供领域说明）"),
+            domain_decide=self.run.prompt_text("decide", "（项目未提供证据说明）"),
             record=record_ref,
             readings=readings,
             implementation={

@@ -119,6 +119,7 @@ def baseline_facts(run, facts):
             stage='baseline',
         ),
         'checks': check_facts(run, facts.get('checks') or {}),
+        **({'sampleable_seeds': facts['sampleable_seeds']} if 'sampleable_seeds' in facts else {}),
     }
 
 

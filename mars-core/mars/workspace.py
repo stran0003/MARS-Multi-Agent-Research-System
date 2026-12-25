@@ -897,17 +897,15 @@ class Workspace:
             raise RuntimeError(f"取回远程结果失败：{error or fetched.returncode}")
         return completed
 
-    def knowledge_files(self) -> list[tuple[Path, str]]:
+    def knowledge_files(self, *, include_documents: bool = True) -> list[tuple[Path, str]]:
         folder = self.workspace / "knowledge"
         folder.mkdir(parents=True, exist_ok=True)
         files = []
-        for doc in self.context.binding["documents"]:
+        for doc in self.context.binding["documents"] if include_documents else ():
             path = folder / (digest(doc) + ".md")
             if not path.exists():
                 path.write_text(doc["text"], encoding="utf-8")
             files.append((path, doc["kind"]))
-        return files + [
-            (self.base / name, "baseline_code")
-            for name in self.cfg["repo"].get("context_files") or []
-            if (self.base / name).is_file()
-        ]
+        code = [self.base / name for name in self.cfg["repo"].get("context_files") or []]
+        code.extend(self.scope.root / seed["file"] for seed in self.cfg.get("seeds") or [])
+        return files + [(path, "baseline_code") for path in code if path.is_file()]

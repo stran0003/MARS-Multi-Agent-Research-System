@@ -70,8 +70,14 @@ function NewStudy({pid, run, open, t}: Props) {
     Object.fromEntries(studyLimits.map(([key,,, value]) => [key, String(value)])));
   const [external, setExternal] = useState(true);
   const [continuous, setContinuous] = useState(true);
+  const [docContext, setDocContext] = useState(true);
+  const [docDomain, setDocDomain] = useState(true);
+  const [docImplement, setDocImplement] = useState(true);
   const switches = [
     {label: t('开启外部文献调研', 'External literature search'), enabled: external, change: setExternal},
+    {label: t('注入背景知识库 (context/*.md)', 'Inject background docs (context/*.md)'), enabled: docContext, change: setDocContext},
+    {label: t('注入领域研究说明 (domain.md)', 'Inject domain prompt (domain.md)'), enabled: docDomain, change: setDocDomain},
+    {label: t('注入编码实现规范 (implement.md)', 'Inject coding prompt (implement.md)'), enabled: docImplement, change: setDocImplement},
     {label: t('开启持续多轮演进', 'Continuous evolution'), enabled: continuous, change: setContinuous},
   ];
   const [mode, setMode] = useState('key');
@@ -110,6 +116,7 @@ function NewStudy({pid, run, open, t}: Props) {
         verify: {steps: verifySteps, seed: seeds[0], seeds: [seeds[0]]},
       },
       external_research: external,
+      external_docs: {context_sources: docContext, domain: docDomain, implement: docImplement},
       strategy: {continuous_evolution: continuous, defer_holdout: true},
       approval_mode: mode}, null, 2));
     setConfirm(true);

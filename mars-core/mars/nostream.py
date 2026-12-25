@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import inspect
 import json
 import queue
 import threading
 import time
 from typing import Any, Iterable
+from urllib.parse import urlparse
 
 import httpx
 
@@ -162,12 +164,21 @@ def _http_chunks(api_base, api_key, body, timeout, idle_timeout, activity, cance
                 write=min(timeout, 60),
                 pool=min(timeout, 15),
             )
+            stream_kwargs: dict[str, Any] = {
+                "json": body,
+                "timeout": limits,
+                "headers": {"Authorization": f"Bearer {api_key}"},
+            }
+            if (urlparse(api_base).hostname or "").lower() in {"127.0.0.1", "localhost", "::1"}:
+                try:
+                    if "trust_env" in inspect.signature(httpx.stream).parameters:
+                        stream_kwargs["trust_env"] = False
+                except (TypeError, ValueError):
+                    pass
             with httpx.stream(
                 "POST",
                 api_base.rstrip("/") + "/chat/completions",
-                json=body,
-                timeout=limits,
-                headers={"Authorization": f"Bearer {api_key}"},
+                **stream_kwargs,
             ) as response:
                 connection.append(response)
                 output.put(headers_ready)

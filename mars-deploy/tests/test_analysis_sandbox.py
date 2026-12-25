@@ -33,3 +33,18 @@ def test_windows_refuses_analysis_instead_of_unrestricted_reads(tmp_path, monkey
     module = wrapper()
     monkeypatch.setattr(module.sys, 'platform', 'win32')
     assert module.analysis_sandbox([str(tmp_path)], [tmp_path], [], ['python']) == module.REFUSED
+
+
+def test_windows_sandbox_strips_node_use_env_proxy_and_keeps_loopback_no_proxy(tmp_path, monkeypatch):
+    module = wrapper()
+    seen = {}
+    monkeypatch.setenv('MARS_SANDBOX_WINDOWS_NETWORK', 'unrestricted')
+    monkeypatch.setenv('NODE_USE_ENV_PROXY', '1')
+    monkeypatch.setenv('http_proxy', 'http://corp.invalid:8080')
+    monkeypatch.setenv('no_proxy', '*.corp.invalid')
+    monkeypatch.setattr(module.subprocess, 'run', lambda *a, **k: type('R', (), {'returncode': 0})())
+    monkeypatch.setattr(module, 'run_child', lambda cmd, env=None: seen.update(env=env) or 0)
+    assert module.windows([str(tmp_path)], [], 8000, ['node', 'zcode.cjs']) == 0
+    assert 'NODE_USE_ENV_PROXY' not in {k.upper() for k in seen['env']}
+    assert seen['env']['NO_PROXY'] == '127.0.0.1,localhost,::1'
+    assert seen['env']['no_proxy'] == '127.0.0.1,localhost,::1'

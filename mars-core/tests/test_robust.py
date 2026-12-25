@@ -730,3 +730,58 @@ def test_objectives_rejects_unknown_expected_gate_key():
     with pytest.raises(ValueError, match='expected'):
         validate({'gates': [{'metric': 'macs', 'acceptable': 40000, 'expected': 28000}]}, cfg)
     validate({'gates': [{'metric': 'macs', 'acceptable': 40000, 'max': 28000}]}, cfg)
+
+
+def test_codingagent_runtime_env_strips_proxy_and_node_use_env_proxy(tmp_path, monkeypatch):
+    from mars.codingagent import runtime_environment
+
+    for key, val in {
+        'HTTP_PROXY': 'http://proxy.invalid:8080',
+        'HTTPS_PROXY': 'http://proxy.invalid:8080',
+        'ALL_PROXY': 'socks5://proxy.invalid:1080',
+        'http_proxy': 'http://proxy.invalid:8080',
+        'https_proxy': 'http://proxy.invalid:8080',
+        'NODE_USE_ENV_PROXY': '1',
+        'NO_PROXY': '*.corp.invalid',
+    }.items():
+        monkeypatch.setenv(key, val)
+    env = runtime_environment(tmp_path / 'rt', {})
+    for forbidden in ('HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NODE_USE_ENV_PROXY'):
+        assert forbidden not in {k.upper() for k in env}
+    assert env['NO_PROXY'] == '127.0.0.1,localhost,::1'
+    assert env['no_proxy'] == '127.0.0.1,localhost,::1'
+
+
+def test_nostream_bypasses_env_proxy_for_loopback_model_endpoint(monkeypatch):
+    import http.server
+    import threading
+    from mars.nostream import complete
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers.get('Content-Length', 0)))
+            body = json.dumps({
+                'choices': [{'index': 0, 'message': {'role': 'assistant', 'content': 'loopback ok'}, 'finish_reason': 'stop'}]
+            }).encode()
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        monkeypatch.setenv('HTTP_PROXY', 'http://127.0.0.1:9')
+        monkeypatch.setenv('HTTPS_PROXY', 'http://127.0.0.1:9')
+        monkeypatch.setenv('NO_PROXY', '')
+        result = complete(f'http://127.0.0.1:{port}/v1', 'sk-test', {'model': 'm', 'messages': []}, timeout=5)
+        assert result['choices'][0]['message']['content'] == 'loopback ok'
+    finally:
+        server.shutdown()
+        server.server_close()

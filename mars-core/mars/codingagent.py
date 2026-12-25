@@ -383,13 +383,19 @@ def runtime_environment(root: Path, provider: dict[str, Any]) -> dict[str, str]:
     )
     personal.write_text(json.dumps(provider), encoding="utf-8")
     personal.chmod(0o600)
+    proxy_keys = {"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "NODE_USE_ENV_PROXY"}
     env = {
         k: v
         for k, v in os.environ.items()
-        if not k.upper().startswith("ZCODE_") and k not in {"NODE_OPTIONS", "NODE_PATH"} and not SECRET_ENV.search(k)
+        if not k.upper().startswith("ZCODE_")
+        and k not in {"NODE_OPTIONS", "NODE_PATH"}
+        and k.upper() not in proxy_keys
+        and not SECRET_ENV.search(k)
     }
     return {
         **env,
+        "NO_PROXY": "127.0.0.1,localhost,::1",
+        "no_proxy": "127.0.0.1,localhost,::1",
         "PYTHONDONTWRITEBYTECODE": "1",
         "HOME": str(home),
         "USERPROFILE": str(home),

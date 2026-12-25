@@ -400,8 +400,13 @@ def windows(writes: list[str], deny: list[Path], port: int, command: list[str]) 
         if labelled.returncode != 0:
             return refuse(f"无法把可写目录标记为低完整性：{path}（icacls 退出码 {labelled.returncode}）")
     home = Path(writes[-1])  # the last --write is the agent's runtime directory (mars-core passes worktree, runtime)
+    base_env = {
+        k: v
+        for k, v in os.environ.items()
+        if k.upper() not in {"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "NODE_USE_ENV_PROXY"}
+    }
     env = {
-        **os.environ,
+        **base_env,
         "TEMP": str(home / "tmp"),
         "TMP": str(home / "tmp"),
         "APPDATA": str(home / "home/AppData/Roaming"),
@@ -410,7 +415,8 @@ def windows(writes: list[str], deny: list[Path], port: int, command: list[str]) 
         "HTTP_PROXY": "http://127.0.0.1:9",
         "HTTPS_PROXY": "http://127.0.0.1:9",
         "ALL_PROXY": "http://127.0.0.1:9",
-        "NO_PROXY": "127.0.0.1,localhost",
+        "NO_PROXY": "127.0.0.1,localhost,::1",
+        "no_proxy": "127.0.0.1,localhost,::1",
     }
     for key in ("TEMP", "APPDATA", "LOCALAPPDATA"):
         Path(env[key]).mkdir(parents=True, exist_ok=True)
